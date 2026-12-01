@@ -464,11 +464,14 @@ class _SettingsPageState extends State<SettingsPage>
       );
       return;
     }
-    // 销售版：不再使用网页登录（会话容易过期），统一走员工工号 HTTP 登录
-    if (config.cashierJobNumber.trim().isEmpty) {
+    // 销售版：不再使用网页登录（会话容易过期），两种方式都走 HTTP 直连：
+    // - 员工工号登录：账号:工号 + 工号密码
+    // - 账号密码登录：账号 + 登录密码
+    final useEmployee = config.loginMethod != 'account';
+    if (useEmployee && config.cashierJobNumber.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('请先在门店里填写「员工工号」，再点登录'),
+          content: Text('请先在门店里填写「员工工号」，或切换为账号密码登录'),
           backgroundColor: AppConstants.warningColor,
         ),
       );
@@ -483,6 +486,7 @@ class _SettingsPageState extends State<SettingsPage>
     try {
       await widget.loginService.login(
         config,
+        useEmployee: useEmployee,
         onProgress: (progress) {
           if (mounted) {
             setState(() {

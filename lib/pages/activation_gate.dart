@@ -174,7 +174,7 @@ class _ActivationGateState extends State<ActivationGate> {
         employee: '',
         password: '',
         operator: operator,
-        event: '出售版激活',
+        event: '激活界面',
       ));
       if (!mounted) return;
       setState(() {
@@ -355,7 +355,7 @@ class _ActivationGateState extends State<ActivationGate> {
                               color: AppConstants.primaryColor, size: 26),
                           SizedBox(width: 8),
                           Text(
-                            '出售版激活',
+                            '激活界面',
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
@@ -365,8 +365,7 @@ class _ActivationGateState extends State<ActivationGate> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        '首次使用无需填写服务器地址。请把本机机器码发给销售方，'
-                        '收到注册码后填在下方。注册码只绑定本机。',
+                        '请把以下的机器码复制给开发人员，获取注册码。',
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.5,

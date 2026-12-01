@@ -313,14 +313,18 @@ class LoginService {
   Future<LoginSession> login(
     StoreConfig store, {
     void Function(LoginProgress)? onProgress,
+    bool useEmployee = true,
   }) async {
     final baseUrl = store.baseUrl.replaceAll(RegExp(r'/$'), '');
     final account = store.account.trim();
     final cashierJobNumber = store.cashierJobNumber.trim();
     final password = store.password.trim();
 
-    if (account.isEmpty || cashierJobNumber.isEmpty || password.isEmpty) {
-      throw LoginException('请填写门店账号、员工工号和工号密码');
+    if (account.isEmpty || password.isEmpty) {
+      throw LoginException(useEmployee ? '请填写门店账号、员工工号和工号密码' : '请填写门店账号和登录密码');
+    }
+    if (useEmployee && cashierJobNumber.isEmpty) {
+      throw LoginException('请填写员工工号（或切换为账号密码登录）');
     }
 
     _report(onProgress, '正在打开登录页…', 10);
@@ -372,11 +376,11 @@ class LoginService {
 
       // 构建登录参数
       final loginData = <String, String>{
-        'userName': '$account:$cashierJobNumber',
+        'userName': useEmployee ? '$account:$cashierJobNumber' : account,
         'password': password,
         'returnUrl': '/Product/Manage',
         'screenSize': '1080*1920',
-        'employeeSignin': 'true',
+        'employeeSignin': useEmployee ? 'true' : 'false',
       };
 
       // 设置请求头
