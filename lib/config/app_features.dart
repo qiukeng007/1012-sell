@@ -11,7 +11,7 @@ class AppFeatures {
   static const bool enableForegroundKeepAlive = false;
   static const bool enableRestock = false;
   static const bool enablePrinting = false;
-  static const bool enableShorebirdPatches = false;
+  static const bool enableShorebirdPatches = true;
 
   /// 出售版不要求补货服务器地址，但登录、启动和扫码使用记录仍上传到固定后台。
   static const bool requireRestockServer = false;
