@@ -1849,7 +1849,7 @@ class _PatchUpdateDialog extends StatelessWidget {
                 const Divider(height: 1),
                 const SizedBox(height: 8),
                 Text(
-                  updated ? '更新已下载，点「重启」生效。' : '更新下载失败，可稍后重启 App 再试。',
+                  updated ? '更新已下载，点「重启」后生效。' : '更新下载失败，可稍后重启 App 再试。',
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
