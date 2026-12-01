@@ -11,33 +11,36 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <!-- 安装 APK 权限 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- 前台服务权限（后台保活） -->
+    <!-- SALE-DISABLED: 出售版屏蔽通知/后台保活，恢复时解除此注释。
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    -->
     <!-- 省电锁：上传照片期间让 CPU / Wi-Fi 不睡（锁屏也能继续传） -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- 电池优化白名单：锁屏后不被系统冻结 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 开机 / 覆盖安装后自动把通知监听接回来 -->
+    <!-- SALE-DISABLED: 出售版不注册开机广播和通知权限。
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- 通知权限（Android 13+） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    -->
 
     <!-- 系统语音引擎（TTS）：Android 11+ 不加这个看不到语音引擎 -->
+    <!-- SALE-DISABLED: 通知语音与已安装应用枚举，恢复时解除此注释。
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
-        <!-- Android 11+ 不加这条，读不到已安装的应用列表（通知页要勾选应用） -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
+    -->
 
     <application
-        android:label="银豹查询"
+        android:label="库存查询"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
@@ -66,17 +69,22 @@
             android:value="2" />
 
         <!-- 通知抓取：系统主动回调（用户在「通知使用权」里授权后生效） -->
+        <!-- SALE-DISABLED: 通知监听服务，恢复时解除此注释。 -->
+        <!--
         <service
             android:name=".NotifyListenerService"
             android:exported="true"
-            android:label="银豹查询"
+            android:label="库存查询"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        -->
 
         <!-- 前台服务：后台保活 -->
+        <!-- SALE-DISABLED: 前台保活服务，恢复时解除此注释。 -->
+        <!--
         <service
             android:name=".KeepAliveService"
             android:exported="false"
@@ -85,8 +93,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="keep_alive_for_store_session_maintenance" />
         </service>
+        -->
 
         <!-- 开机 / 覆盖安装新包后自动把通知监听和保活接回来 -->
+        <!-- SALE-DISABLED: 开机广播接收器，恢复时解除此注释。 -->
+        <!--
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
@@ -96,5 +107,6 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        -->
     </application>
 </manifest>

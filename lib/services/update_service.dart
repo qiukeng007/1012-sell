@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../config/app_features.dart';
 
 /// APP 版本更新服务
 class UpdateService {
@@ -23,7 +24,8 @@ class UpdateService {
   }
 
   /// 补丁更新说明固定从这台服务器取，不受前台「补货服务器地址」配置影响
-  static const String fixedServer = 'https://wenzi778899.dpdns.org';
+  /// 出售版独立更新目录，不受补货服务器配置影响。
+  static const String fixedServer = AppFeatures.updateBaseUrl;
 
   /// 拉取本次补丁的更新内容（PIC/patch_notes.txt），取不到返回空串
   Future<String> fetchPatchNotes() async {
@@ -61,8 +63,9 @@ class UpdateService {
   /// 检查更新。
   /// 返回服务器上的新版本号文本（如 "1.0.13"）；已是最新或检查失败返回空字符串。
   /// 兼容旧格式：服务器只写 "43" 时按 build 号比较。
-  Future<String> checkUpdate(String serverUrl) async {
-    final url = normalizeUrl(serverUrl);
+  Future<String> checkUpdate([String? serverUrl]) async {
+    final configured = serverUrl?.trim() ?? '';
+    final url = normalizeUrl(configured.isEmpty ? fixedServer : configured);
     if (url.isEmpty) return '';
 
     List<int> parse(String s) {
@@ -144,8 +147,9 @@ class UpdateService {
     }
   }
   /// 打开浏览器下载 APK
-  Future<bool> openDownloadPage(String serverUrl) async {
-    final baseUrl = normalizeUrl(serverUrl);
+  Future<bool> openDownloadPage([String? serverUrl]) async {
+    final configured = serverUrl?.trim() ?? '';
+    final baseUrl = normalizeUrl(configured.isEmpty ? fixedServer : configured);
     final url = '$baseUrl/PIC/app-release.apk';
     final uri = Uri.parse(url);
     return launchUrl(uri, mode: LaunchMode.externalApplication);

@@ -36,6 +36,7 @@ import '../services/print_service.dart';
 import '../widgets/scanner_view.dart';
 import '../widgets/store_card.dart';
 import '../utils/constants.dart';
+import '../config/app_features.dart';
 
 /// 数字转中文大写（一二三.五格式）
 String _numberToChinese(double value) {
@@ -65,8 +66,10 @@ class QueryPage extends StatefulWidget {
   final void Function(RestockPrefillData data)? onNavigateToRestock;
   final Set<String> verifiedKeys;
   final bool verifying;
-  final ValueNotifier<({String barcode, String imageUrl})?>? imageUpdateNotifier;
-  final ValueNotifier<({String barcode, String supplier})?>? supplierUpdateNotifier;
+  final ValueNotifier<({String barcode, String imageUrl})?>?
+      imageUpdateNotifier;
+  final ValueNotifier<({String barcode, String supplier})?>?
+      supplierUpdateNotifier;
   final List<String> supplierOptions;
 
   const QueryPage({
@@ -88,7 +91,8 @@ class QueryPage extends StatefulWidget {
   State<QueryPage> createState() => _QueryPageState();
 }
 
-class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixin {
+class _QueryPageState extends State<QueryPage>
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
 
@@ -96,6 +100,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   final FocusNode _barcodeFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   bool _querying = false;
+
   /// 条码框默认数字键盘；点小键盘图标切成字母/中文键盘（条码里有字母时用）
   bool _barcodeLetters = false;
   String? _error;
@@ -103,7 +108,6 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   /// 多条匹配时用户选择的商品（覆盖首页商品信息显示）
   ProductData? _chosenProduct;
-
 
   // 调货状态
   int _transferQty = 0;
@@ -119,6 +123,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   StreamSubscription<PhotoJobEvent>? _photoQueueSub;
   String? _queueWatchBarcode;
   String? _queueWatchUid;
+
   /// 当前展示商品的照片是否已提交后台队列（处理完前显示“已提交”角标）
   bool _photoQueuedMark = false;
 
@@ -138,6 +143,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   // 未勾选门店的商品数据（门店名 -> 查到的商品，含“有货但无图”的情况）
   final Map<String, ProductData> _uncheckedStoreProducts = {};
   bool _checkingUncheckedImages = false;
+
   /// 商品信息栏条码后面的橙色数字：这个商品有多少个扩展条码（一品多码）。
   /// 条码 → 条数；_extCountAsked 记已经去查过详情的条码（同一个条码只查一次）
   final Map<String, int> _extCounts = {};
@@ -149,10 +155,12 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   // 查询页手动更换的供货商（条码 -> 新供货商名，仅本次展示覆盖）
   final Map<String, String> _supplierOverrides = {};
   final Map<String, String> _productNameOverrides = {};
+
   /// 商品详情补充信息（描述 / 创建日期）：商品列表接口没有这两项，
   /// 查到商品后按条码单独拉一次 FindProduct 补上，拿到就刷新显示
   final Map<String, ({String description, String createDate})> _detailInfo = {};
   final Set<String> _detailLoading = {};
+
   /// 详情拉过一次（含失败）就不再反复拉，免得每次重建都发请求；
   /// 重新搜索时清空，允许再试一次
   final Set<String> _detailTried = {};
@@ -179,12 +187,14 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   void _showBanner(String msg, {bool isError = false, bool sticky = false}) {
     _bannerTimer?.cancel();
-    setState(() { _bannerMsg = msg; _bannerError = isError; });
+    setState(() {
+      _bannerMsg = msg;
+      _bannerError = isError;
+    });
     // sticky 表示长任务期间保持显示，任务结束时由最终提示替换；
     // 兜底：万一某个流程中途退出（弹窗被取消、抛异常等）没人替换它，
     // 最多也只挂 20 秒就自动消失，不会再出现「顶部一直提示…」消不掉的情况。
-    _bannerTimer = Timer(
-        Duration(seconds: sticky ? 20 : 2), () {
+    _bannerTimer = Timer(Duration(seconds: sticky ? 20 : 2), () {
       if (mounted && _bannerMsg == msg) setState(() => _bannerMsg = null);
     });
   }
@@ -212,7 +222,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     if (text.isEmpty) return;
     final cur = _barcodeController.text;
     final sel = _barcodeController.selection;
-    final start = sel.isValid ? sel.start.clamp(0, cur.length).toInt() : cur.length;
+    final start =
+        sel.isValid ? sel.start.clamp(0, cur.length).toInt() : cur.length;
     final end = sel.isValid ? sel.end.clamp(0, cur.length).toInt() : cur.length;
     final next = cur.replaceRange(start, end, text);
     _barcodeController.text = next;
@@ -224,7 +235,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   @override
   void initState() {
     super.initState();
-    _photoQueueSub = PhotoQueueService.instance.events.listen(_onPhotoQueueEvent);
+    _photoQueueSub =
+        PhotoQueueService.instance.events.listen(_onPhotoQueueEvent);
     widget.imageUpdateNotifier?.addListener(_handleRestockImageUpdate);
     widget.supplierUpdateNotifier?.addListener(_handleRestockSupplierUpdate);
     RestockLogService.instance.revision.addListener(_onRestockLogChanged);
@@ -267,7 +279,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     if (isWatch &&
         (e.status == PhotoJobStatus.partial ||
             e.status == PhotoJobStatus.failed)) {
-      _showBanner('照片${e.status.label}：成功 ${e.successCount}/${e.totalStores} 家店，可到设置页查看并重试',
+      _showBanner(
+          '照片${e.status.label}：成功 ${e.successCount}/${e.totalStores} 家店，可到设置页查看并重试',
           isError: true);
     }
   }
@@ -374,7 +387,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       final cfg =
           RestockConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
       if (cfg.serverUrl.trim().isEmpty) return;
-      final changed = await RestockLogService.instance.ensureFresh(cfg.serverUrl);
+      final changed =
+          await RestockLogService.instance.ensureFresh(cfg.serverUrl);
       if (changed && mounted) setState(() {});
     } catch (_) {}
   }
@@ -475,15 +489,18 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       }
     }
     if (needScan.isNotEmpty && mounted) {
-      _showBanner('保活: ' + needScan.join('、') + ' 登录已过期，请到设置页重新登录', isError: true);
+      _showBanner('保活: ' + needScan.join('、') + ' 登录已过期，请到设置页重新登录',
+          isError: true);
     }
     if (expiredConfigs.isNotEmpty) {
       final names = expiredConfigs.map((c) => c.name).join('、');
       _showBanner('保活: $names 已过期，正在重新登录…');
       // 并发重登所有过期门店
-      final results = await Future.wait(
-        expiredConfigs.map((c) => widget.loginService.login(c).then((_) => null).catchError((e) => e.toString()))
-      );
+      final results = await Future.wait(expiredConfigs.map((c) => widget
+          .loginService
+          .login(c)
+          .then((_) => null)
+          .catchError((e) => e.toString())));
       final fails = results.whereType<String>().toList();
       if (mounted) {
         _checkLoginStatuses();
@@ -497,7 +514,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     _restartKeepAliveTimer();
   }
 
-  bool _hasIp(String id) => widget.printerConfigs.any((p) => p.id == id && p.ip.isNotEmpty);
+  bool _hasIp(String id) =>
+      widget.printerConfigs.any((p) => p.id == id && p.ip.isNotEmpty);
 
   // 实时计时器
   DateTime? _queryStartTime;
@@ -513,7 +531,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   @override
   void didUpdateWidget(QueryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.configs != widget.configs || oldWidget.verifiedKeys != widget.verifiedKeys) {
+    if (oldWidget.configs != widget.configs ||
+        oldWidget.verifiedKeys != widget.verifiedKeys) {
       _checkLoginStatuses();
     }
   }
@@ -608,7 +627,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             (s.error!.contains('登录') || s.error!.contains('门店信息')));
         if (needRelogin.isNotEmpty) {
           final nameToConfig = <String, StoreConfig>{};
-          for (final c in enabledConfigs) { nameToConfig[c.name] = c; }
+          for (final c in enabledConfigs) {
+            nameToConfig[c.name] = c;
+          }
           final expiredConfigs = needRelogin
               .map((s) => nameToConfig[s.storeName])
               .whereType<StoreConfig>()
@@ -633,9 +654,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             setState(() => _elapsedText = '正在重新登录…');
             _showBanner('$reloginNames 登录过期，正在重新登录…');
             // 仅重登过期的门店
-            await Future.wait(
-              reloginable.map((c) => widget.loginService.login(c).catchError((_) {}))
-            );
+            await Future.wait(reloginable
+                .map((c) => widget.loginService.login(c).catchError((_) {})));
             reLoginMs = DateTime.now().difference(reloginStart).inMilliseconds;
             // 重新查询
             if (mounted) {
@@ -650,12 +670,14 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               }
             }
           }
-        }      }
+        }
+      }
 
       if (mounted) {
         _timerRunning = false;
         // 用 _queryStartTime 算真实总耗时，不是最后一次 queryAllStores 的内部耗时
-        final trueTotalMs = DateTime.now().difference(_queryStartTime!).inMilliseconds;
+        final trueTotalMs =
+            DateTime.now().difference(_queryStartTime!).inMilliseconds;
         setState(() {
           _lastResult = result;
           _querying = false;
@@ -706,8 +728,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
         // 记录操作日志：仅记录有结果的搜索，附带当时库存/商品名称/中文翻译
         final resultStores = _lastResult!.stores;
-        final anyFound =
-            resultStores.values.any((s) => s.ok && s.data != null);
+        final anyFound = resultStores.values.any((s) => s.ok && s.data != null);
         if (anyFound) {
           final prod = _currentProductData(_lastResult!);
           final prodName = prod?.name.trim() ?? '';
@@ -718,9 +739,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             if (s == null) continue;
             final d = s.data;
             final qty = d?.stock;
-            final unit = (d == null || d.unit.isEmpty || d.unit == '—')
-                ? ''
-                : d.unit;
+            final unit =
+                (d == null || d.unit.isEmpty || d.unit == '—') ? '' : d.unit;
             final qtyText = qty == null
                 ? '—'
                 : (qty == qty.roundToDouble()
@@ -744,6 +764,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           if (prodName.isNotEmpty && _needsTranslation(prodName)) {
             unawaited(_fillLogTranslation(entryId, prodName));
           }
+        } else {
+          final storeNames =
+              resultStores.values.map((s) => s.storeName).join('、');
+          await OperationLogService.add(
+            store: storeNames.isEmpty ? '全部门店' : storeNames,
+            action: '查询无结果',
+            barcode: barcode.trim(),
+            detail: _elapsedText,
+          );
         }
         unawaited(_refreshPhotoQueuedMark());
         // 队列里还有这个商品刚提交、没传完的照片：先把本地这张显示出来
@@ -762,6 +791,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         });
       }
     } catch (e) {
+      try {
+        await OperationLogService.add(
+          store: '全部门店',
+          action: '查询失败',
+          barcode: barcode.trim(),
+          detail: '查询失败：$e',
+          errorDetail: '$e',
+        );
+      } catch (_) {}
       if (mounted) {
         _timerRunning = false;
         setState(() {
@@ -902,8 +940,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       _queueWatchUid = uid;
       if (mounted) setState(() => _photoQueuedMark = true);
       if (!mounted) return;
-      _showBanner(
-          '缺图已加入队列，自动同步 ${job.stores.length} 个门店');
+      _showBanner('缺图已加入队列，自动同步 ${job.stores.length} 个门店');
     } catch (_) {
       // 入队失败静默处理，不打断查询
     }
@@ -916,7 +953,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     if (code.isEmpty) return;
     Uint8List? bytes;
     try {
-      bytes = await PhotoQueueService.instance.queuedImageBytes(code, productUid);
+      bytes =
+          await PhotoQueueService.instance.queuedImageBytes(code, productUid);
     } catch (_) {
       bytes = null;
     }
@@ -943,6 +981,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     if (code.isEmpty) return;
     unawaited(_refreshLocalPhoto(code, prod?.uid?.toString()));
   }
+
   /// 刷新“照片已提交队列”标记：当前商品在后台队列中还有未完成的任务即显示
   Future<void> _refreshPhotoQueuedMark() async {
     final r = _lastResult;
@@ -993,39 +1032,41 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           child: SingleChildScrollView(
             controller: _scrollController,
             padding: const EdgeInsets.all(12),
-          child: Column(
-            children: [
-              // ===== 查询结果区（最上面） =====
-              if (_lastResult != null)
-            _buildResultSection(_lastResult!)
-          else
-            _buildEmptyResultPlaceholder(),
+            child: Column(
+              children: [
+                // ===== 查询结果区（最上面） =====
+                if (_lastResult != null)
+                  _buildResultSection(_lastResult!)
+                else
+                  _buildEmptyResultPlaceholder(),
 
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: _buildErrorCard(_error!),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: _buildErrorCard(_error!),
+                  ),
+
+                // ===== 条码输入 + 扫码（下方） =====
+                const SizedBox(height: 8),
+                _buildSearchCard(),
+
+                // ===== 登录状态（底部） =====
+                const SizedBox(height: 8),
+                _buildSessionSection(),
+              ],
             ),
-
-          // ===== 条码输入 + 扫码（下方） =====
-          const SizedBox(height: 8),
-          _buildSearchCard(),
-
-          // ===== 登录状态（底部） =====
-          const SizedBox(height: 8),
-          _buildSessionSection(),
-        ],
-      ),
-    ),
-      ),
-    // 顶部通知横幅
-    if (_bannerMsg != null)
-      Positioned(
-        top: 0, left: 0, right: 0,
-        child: _buildBanner(),
-      ),
-  ],
-);
+          ),
+        ),
+        // 顶部通知横幅
+        if (_bannerMsg != null)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _buildBanner(),
+          ),
+      ],
+    );
   }
 
   Widget _buildBanner() {
@@ -1039,7 +1080,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             children: [
               Icon(
                 _bannerError ? Icons.error_outline : Icons.check_circle,
-                size: 16, color: Colors.white,
+                size: 16,
+                color: Colors.white,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1066,11 +1108,14 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         // 商品信息占位
         Card(
           elevation: 1,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppConstants.radiusMd)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppConstants.radiusMd)),
           child: const Padding(
             padding: EdgeInsets.all(20),
             child: Center(
-              child: Text('输入条码查询商品信息', style: TextStyle(fontSize: 14, color: AppConstants.textSecondary)),
+              child: Text('输入条码查询商品信息',
+                  style: TextStyle(
+                      fontSize: 14, color: AppConstants.textSecondary)),
             ),
           ),
         ),
@@ -1078,11 +1123,14 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         // 库存占位
         Card(
           elevation: 1,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppConstants.radiusMd)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppConstants.radiusMd)),
           child: const Padding(
             padding: EdgeInsets.all(20),
             child: Center(
-              child: Text('门店库存将显示在这里', style: TextStyle(fontSize: 14, color: AppConstants.textSecondary)),
+              child: Text('门店库存将显示在这里',
+                  style: TextStyle(
+                      fontSize: 14, color: AppConstants.textSecondary)),
             ),
           ),
         ),
@@ -1148,15 +1196,18 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   /// 点商品描述：弹出「各门店商品描述」，逐个门店读一遍（列表接口里没有描述，
   /// 只能按门店分别拉商品详情）。只读，不改任何数据。
-  Future<void> _openStoreDescriptions(
-      ProductData data, String barcode) async {
+  Future<void> _openStoreDescriptions(ProductData data, String barcode) async {
     final r = _lastResult;
     if (r == null) return;
     final code =
         data.barcode.trim().isNotEmpty ? data.barcode.trim() : barcode.trim();
     // 顺序跟首页门店卡片一致：勾选的门店从左到右 → 左边那家排上面
-    final entries = <
-        ({String storeKey, String storeName, StoreConfig cfg, String? productId})>[];
+    final entries = <({
+      String storeKey,
+      String storeName,
+      StoreConfig cfg,
+      String? productId
+    })>[];
     const keyOrder = <String, int>{'store1': 0, 'store2': 1, 'store3': 2};
     final keys = r.stores.keys.toList()
       ..sort((a, b) => (keyOrder[a] ?? 99).compareTo(keyOrder[b] ?? 99));
@@ -1186,7 +1237,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         entries: entries,
         barcode: code,
         productUid: data.uid?.toString(),
-        productName: (_productNameOverrides[_productKey(data)] ?? data.name).trim(),
+        productName:
+            (_productNameOverrides[_productKey(data)] ?? data.name).trim(),
         onReload: () {
           // 顺便让卡片里那条描述也重新读一次
           setState(() {
@@ -1242,8 +1294,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   String _storeLabelForDesc(StoreConfig cfg) {
     final short = _storeShortLabel(cfg.name);
     if (short.isEmpty) return _storeShortLabel(cfg.storeId);
-    final dup = widget.configs.any((c) =>
-        c.storeKey != cfg.storeKey && _storeShortLabel(c.name) == short);
+    final dup = widget.configs.any(
+        (c) => c.storeKey != cfg.storeKey && _storeShortLabel(c.name) == short);
     if (!dup) return short;
     final full = cfg.name.trim();
     if (full.isNotEmpty) return full;
@@ -1263,10 +1315,11 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   Widget _buildResultSection(MultiStoreResult r) {
     // 找到第一个有数据的门店（用户已选择商品时优先显示所选商品）
-    final firstData = _chosenProduct ?? r.stores.values
-        .where((s) => s.ok && s.data != null && s.data!.name.isNotEmpty)
-        .firstOrNull
-        ?.data;
+    final firstData = _chosenProduct ??
+        r.stores.values
+            .where((s) => s.ok && s.data != null && s.data!.name.isNotEmpty)
+            .firstOrNull
+            ?.data;
 
     // 定位 firstData 属于哪家门店（查询结果只含勾选门店）：
     // 新照片以该店为源店上传一次，再官方同步到其它门店（含总部）
@@ -1307,15 +1360,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       children: [
         // 商品信息
         // 全部门店都没有结果：顶部给醒目提示（区分搜不到 / 网络 / 登录）
-        if (r.stores.values
-            .every((s) => !s.ok || s.data?.name.isEmpty == true))
+        if (r.stores.values.every((s) => !s.ok || s.data?.name.isEmpty == true))
           _buildNoResultBanner(r),
         if (firstData != null)
           _buildProductInfo(firstData, r.barcode, firstStoreName),
 
         // 多条结果提示（用户尚未选择时）
         if (_chosenProduct == null &&
-            firstData?.multipleMatches != null && firstData!.multipleMatches! > 1)
+            firstData?.multipleMatches != null &&
+            firstData!.multipleMatches! > 1)
           _buildMultipleHint(firstData.multipleMatches!),
 
         // 标题 + 方向提示同行
@@ -1339,11 +1392,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             if (_transferQty != 0) ...[
               _hintDot(Colors.green),
               const SizedBox(width: 2),
-              const Text('增加', style: TextStyle(fontSize: 10, color: AppConstants.textSecondary)),
+              const Text('增加',
+                  style: TextStyle(
+                      fontSize: 10, color: AppConstants.textSecondary)),
               const SizedBox(width: 8),
               _hintDot(Colors.red),
               const SizedBox(width: 2),
-              const Text('调出', style: TextStyle(fontSize: 10, color: AppConstants.textSecondary)),
+              const Text('调出',
+                  style: TextStyle(
+                      fontSize: 10, color: AppConstants.textSecondary)),
               const SizedBox(width: 10),
             ],
             // 变动明细：从商品信息卡的单位行挪到这里
@@ -1363,7 +1420,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                       borderRadius: BorderRadius.circular(2),
                     ),
                     side: BorderSide(
-                        color: AppConstants.primaryColor.withValues(alpha: 0.5)),
+                        color:
+                            AppConstants.primaryColor.withValues(alpha: 0.5)),
                   ),
                 ),
               ),
@@ -1385,7 +1443,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppConstants.textSecondary,
                     side: const BorderSide(color: AppConstants.textSecondary),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppConstants.radiusSm)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppConstants.radiusSm)),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
                   child: const Text('取消'),
@@ -1399,19 +1459,26 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppConstants.primaryColor,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppConstants.radiusSm)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppConstants.radiusSm)),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
                   child: _querying
                       ? const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                            SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white)),
                             SizedBox(width: 8),
                             Text('提交中…', style: TextStyle(fontSize: 13)),
                           ],
                         )
-                      : Text('提交 ${_confirmBtnText()}', style: const TextStyle(fontSize: 13)),
+                      : Text('提交 ${_confirmBtnText()}',
+                          style: const TextStyle(fontSize: 13)),
                 ),
               ),
             ],
@@ -1422,7 +1489,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         if (_editStockKey != null && _transferQty == 0) ...[
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _actionBtn('取消', Icons.cancel, Colors.grey, _cancelEditStock)),
+            Expanded(
+                child: _actionBtn(
+                    '取消', Icons.cancel, Colors.grey, _cancelEditStock)),
             const SizedBox(width: 6),
             _editingStock
                 ? Expanded(
@@ -1430,61 +1499,89 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                       height: 36,
                       child: ElevatedButton(
                         onPressed: null,
-                        style: ElevatedButton.styleFrom(backgroundColor: AppConstants.primaryColor),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.primaryColor),
                         child: const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                            SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white)),
                             SizedBox(width: 8),
-                            Text('提交中…', style: TextStyle(fontSize: 13, color: Colors.white)),
+                            Text('提交中…',
+                                style: TextStyle(
+                                    fontSize: 13, color: Colors.white)),
                           ],
                         ),
                       ),
                     ),
                   )
-                : Expanded(child: _actionBtn('确认修改', Icons.check, AppConstants.primaryColor, _confirmStockEdit)),
+                : Expanded(
+                    child: _actionBtn('确认修改', Icons.check,
+                        AppConstants.primaryColor, _confirmStockEdit)),
           ]),
         ],
 
         // 补货 + 打印按钮
-        const SizedBox(height: 10),
-        // 一颗按钮从中间分开：左「顾客预订」右「补货」
-        Row(
-          children: [
-            Expanded(
-              child: _actionBtn(
-                  '顾客预订',
-                  Icons.event_available,
-                  const Color(0xFF00897B),
-                  () => _handleRestock(r, booking: true),
-                  enabled: !_dataBusy),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: _actionBtn(
-                  _restockBtnLabel(r, firstData),
-                  Icons.add_shopping_cart,
-                  AppConstants.primaryColor,
-                  () => _handleRestock(r),
-                  enabled: !_dataBusy),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Row(children: [
-              if (_hasIp('p1')) Expanded(child: _actionBtn('大价签80', Icons.print, const Color(0xFFFF9800), () => _enqueuePrint(r, 'p1'))),
-          if (_hasIp('p1') && _hasIp('p2')) const SizedBox(width: 6),
-              if (_hasIp('p2')) Expanded(child: _actionBtn('中价签双列', Icons.print, const Color(0xFF00897B), () => _enqueuePrint(r, 'p2'))),
-        ]),
-        if (_hasIp('p3') || _hasIp('p4')) const SizedBox(height: 6),
-        Row(children: [
-              if (_hasIp('p3')) Expanded(child: _actionBtn('中价签单列', Icons.print, const Color(0xFF00897B), () => _enqueuePrint(r, 'p3'))),
-          if (_hasIp('p3') && _hasIp('p4')) const SizedBox(width: 6),
-              if (_hasIp('p4')) Expanded(child: _actionBtn('小价签', Icons.print, Colors.grey, () => _enqueuePrint(r, 'p4'))),
-        ]),
+        // 出售版在这里保留原控件源码，只屏蔽补货和打印入口。
+        if (AppFeatures.enableRestock) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _actionBtn(
+                    '顾客预订',
+                    Icons.event_available,
+                    const Color(0xFF00897B),
+                    () => _handleRestock(r, booking: true),
+                    enabled: !_dataBusy),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _actionBtn(
+                    _restockBtnLabel(r, firstData),
+                    Icons.add_shopping_cart,
+                    AppConstants.primaryColor,
+                    () => _handleRestock(r),
+                    enabled: !_dataBusy),
+              ),
+            ],
+          ),
+        ],
+        if (AppFeatures.enablePrinting) ...[
+          const SizedBox(height: 6),
+          Row(children: [
+            if (_hasIp('p1'))
+              Expanded(
+                child: _actionBtn('大价签80', Icons.print, const Color(0xFFFF9800),
+                    () => _enqueuePrint(r, 'p1')),
+              ),
+            if (_hasIp('p1') && _hasIp('p2')) const SizedBox(width: 6),
+            if (_hasIp('p2'))
+              Expanded(
+                child: _actionBtn('中价签双列', Icons.print, const Color(0xFF00897B),
+                    () => _enqueuePrint(r, 'p2')),
+              ),
+          ]),
+          if (_hasIp('p3') || _hasIp('p4')) const SizedBox(height: 6),
+          Row(children: [
+            if (_hasIp('p3'))
+              Expanded(
+                child: _actionBtn('中价签单列', Icons.print, const Color(0xFF00897B),
+                    () => _enqueuePrint(r, 'p3')),
+              ),
+            if (_hasIp('p3') && _hasIp('p4')) const SizedBox(width: 6),
+            if (_hasIp('p4'))
+              Expanded(
+                child: _actionBtn('小价签', Icons.print, Colors.grey,
+                    () => _enqueuePrint(r, 'p4')),
+              ),
+          ]),
+        ],
         // 调试面板
-        if (firstData?.rawKeys != null)
-          _buildDebugPanel(firstData!),
+        if (firstData?.rawKeys != null) _buildDebugPanel(firstData!),
 
         // 全部未找到提示
 
@@ -1540,9 +1637,10 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     }
   }
 
-  Widget _buildProductInfo(ProductData data, String barcode,
-      String? sourceStoreName) {
-    final barcodePng = _barcodePng(data.barcode.isNotEmpty ? data.barcode : barcode);
+  Widget _buildProductInfo(
+      ProductData data, String barcode, String? sourceStoreName) {
+    final barcodePng =
+        _barcodePng(data.barcode.isNotEmpty ? data.barcode : barcode);
     // 商品描述（详情接口补拉来的；列表接口没有）
     final desc =
         (_detailInfo[_photoKey(data, barcode)]?.description ?? '').trim();
@@ -1580,21 +1678,22 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                         data.barcode.isNotEmpty ? data.barcode : barcode,
                         onTap: () => _copyText(
                             data.barcode.isNotEmpty ? data.barcode : barcode),
-                        trailing: AdvancedSettingsService.instance.allowExtBarcode
-                            ? GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => _showExtBarcodeEditor(data),
-                                child: const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: Icon(Icons.add_circle_outline,
-                                      size: 16,
-                                      color: AppConstants.primaryColor),
-                                ),
-                              )
-                            : null,
+                        trailing:
+                            AdvancedSettingsService.instance.allowExtBarcode
+                                ? GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _showExtBarcodeEditor(data),
+                                    child: const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: Icon(Icons.add_circle_outline,
+                                          size: 16,
+                                          color: AppConstants.primaryColor),
+                                    ),
+                                  )
+                                : null,
                         valueBadge: _extBarcodeBadge(data, barcode),
-),
+                      ),
                     ],
                   ),
                 ),
@@ -1610,112 +1709,119 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-            // 一维码（条形码图片）位于图片框下方左侧。
-            // 高度写死 24：左边三行高度固定了，右边描述框才能跟「单位」行齐平
-            if (barcodePng != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: SizedBox(
-                  height: 24,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Image.memory(
-                        barcodePng,
-                        gaplessPlayback: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (data.supplier.isNotEmpty)
-              InkWell(
-                onTap: AdvancedSettingsService.instance.allowSupplier
-                    ? () => _showSupplierPicker(
-                        data, _supplierOverrides[barcode] ?? data.supplier)
-                    : null,
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.business,
-                          size: 14, color: Color(0xFF28a745)),
-                      const SizedBox(width: 6),
-                      const Text('供货商：',
-                          style: TextStyle(
-                              fontSize: 13, color: AppConstants.textSecondary)),
-                      Expanded(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              // 名称过长时自动缩小字体保持单行完整显示（与商品名称一致）
+                      // 一维码（条形码图片）位于图片框下方左侧。
+                      // 高度写死 24：左边三行高度固定了，右边描述框才能跟「单位」行齐平
+                      if (barcodePng != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: SizedBox(
+                            height: 24,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _supplierOverrides[barcode] ?? data.supplier,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF28a745)),
+                                child: Image.memory(
+                                  barcodePng,
+                                  gaplessPlayback: true,
                                 ),
                               ),
                             ),
-                            // 铅笔紧跟在供货商名字后面（以前顶在最右边，占掉了右侧空间）
-                            if (AdvancedSettingsService.instance.allowSupplier) ...[
-                              const SizedBox(width: 4),
-                              const Icon(Icons.edit,
-                                  size: 13, color: Color(0xFF28a745)),
-                            ],
+                          ),
+                        ),
+                      if (data.supplier.isNotEmpty)
+                        InkWell(
+                          onTap: AdvancedSettingsService.instance.allowSupplier
+                              ? () => _showSupplierPicker(data,
+                                  _supplierOverrides[barcode] ?? data.supplier)
+                              : null,
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.business,
+                                    size: 14, color: Color(0xFF28a745)),
+                                const SizedBox(width: 6),
+                                const Text('供货商：',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppConstants.textSecondary)),
+                                Expanded(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        // 名称过长时自动缩小字体保持单行完整显示（与商品名称一致）
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            _supplierOverrides[barcode] ??
+                                                data.supplier,
+                                            style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF28a745)),
+                                          ),
+                                        ),
+                                      ),
+                                      // 铅笔紧跟在供货商名字后面（以前顶在最右边，占掉了右侧空间）
+                                      if (AdvancedSettingsService
+                                          .instance.allowSupplier) ...[
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.edit,
+                                            size: 13, color: Color(0xFF28a745)),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      // 分类行（原「单位」位置）：点一下可换分类
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.category,
+                                size: 14, color: AppConstants.textSecondary),
+                            const SizedBox(width: 6),
+                            const Text('分类：',
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppConstants.textSecondary)),
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: AdvancedSettingsService
+                                        .instance.allowCategory
+                                    ? () => _showCategoryEditor(data)
+                                    : null,
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        _categoryText(data),
+                                        style: const TextStyle(fontSize: 13),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (AdvancedSettingsService
+                                        .instance.allowCategory) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.edit,
+                                          size: 12,
+                                          color: AppConstants.primaryColor),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            // 分类行（原「单位」位置）：点一下可换分类
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(
-                children: [
-                  const Icon(Icons.category,
-                      size: 14, color: AppConstants.textSecondary),
-                  const SizedBox(width: 6),
-                  const Text('分类：',
-                      style: TextStyle(
-                          fontSize: 13, color: AppConstants.textSecondary)),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: AdvancedSettingsService.instance.allowCategory
-                          ? () => _showCategoryEditor(data)
-                          : null,
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              _categoryText(data),
-                              style: const TextStyle(fontSize: 13),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (AdvancedSettingsService.instance.allowCategory) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.edit,
-                                size: 12, color: AppConstants.primaryColor),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
                     ],
                   ),
                 ),
@@ -1775,8 +1881,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     return code.isNotEmpty ? code : fallbackBarcode.trim();
   }
 
-  Widget _buildProductImageBox(ProductData data, String barcode,
-      String? sourceStoreName) {
+  Widget _buildProductImageBox(
+      ProductData data, String barcode, String? sourceStoreName) {
     final key = _photoKey(data, barcode);
     final overrideUrl = _productImageOverrides[key];
     final imageUrl = overrideUrl ?? data.imageUrl;
@@ -1853,20 +1959,21 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                 decodeWidth: 140,
                                 decodeHeight: 140,
                               )
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.camera_alt,
-                                  size: 24, color: AppConstants.textSecondary),
-                              const SizedBox(height: 2),
-                              const Text(
-                                '添加图片',
-                                style: TextStyle(
-                                    fontSize: 9,
-                                    color: AppConstants.textSecondary),
+                            : Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.camera_alt,
+                                      size: 24,
+                                      color: AppConstants.textSecondary),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    '添加图片',
+                                    style: TextStyle(
+                                        fontSize: 9,
+                                        color: AppConstants.textSecondary),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
           ),
           // 有图但还有队列任务在跑（换图/自动同步）时，角标提示仍在处理
           if (_photoQueuedMark && hasImage)
@@ -1874,8 +1981,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               top: -3,
               right: -3,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E88E5),
                   borderRadius: BorderRadius.circular(8),
@@ -1897,8 +2003,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   }
 
   /// 无图时点击：拍照/导入图片 → CropPage 手动裁剪成正方形 → 后台队列提交（全门店）
-  Future<void> _addProductImage(ProductData data, String barcode,
-      String? sourceStoreName) async {
+  Future<void> _addProductImage(
+      ProductData data, String barcode, String? sourceStoreName) async {
     // 用户可能是按商品名称、或者只输了条码前几位搜到的：
     // 加照片、排队、写记录一律用「商品的完整条码」，不用搜索框里输入的内容。
     final code = data.barcode.trim().isNotEmpty ? data.barcode.trim() : barcode;
@@ -1990,8 +2096,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       _queueWatchUid = data.uid?.toString();
       if (mounted) setState(() => _photoQueuedMark = true);
       if (!mounted) return;
-      _showBanner(
-          '照片已加入队列，自动同步 ${job.stores.length} 个门店');
+      _showBanner('照片已加入队列，自动同步 ${job.stores.length} 个门店');
       unawaited(_refreshLocalPhoto(code, data.uid?.toString()));
     } on PhotoBlankException catch (e) {
       if (mounted) _showCopyableError('照片是空白的，已停止上传', e.detail);
@@ -2023,27 +2128,27 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     );
   }
 
-  void _showProductImagePreview(ProductData data, String barcode,
-      String? sourceStoreName) {
-  /// 长按放大图：保存到系统相册
-  Future<bool> _savePreviewImage(
-      BuildContext ctx, Uint8List? localBytes, String? url) async {
-    try {
-      final bytes = (localBytes != null && localBytes.isNotEmpty)
-          ? localBytes
-          : (url == null ? null : await ProductImageCache.loadBytes(url));
-      if (bytes == null || bytes.isEmpty) {
-        if (ctx.mounted) _showBanner('图片还没加载好，请稍后再试', isError: true);
+  void _showProductImagePreview(
+      ProductData data, String barcode, String? sourceStoreName) {
+    /// 长按放大图：保存到系统相册
+    Future<bool> _savePreviewImage(
+        BuildContext ctx, Uint8List? localBytes, String? url) async {
+      try {
+        final bytes = (localBytes != null && localBytes.isNotEmpty)
+            ? localBytes
+            : (url == null ? null : await ProductImageCache.loadBytes(url));
+        if (bytes == null || bytes.isEmpty) {
+          if (ctx.mounted) _showBanner('图片还没加载好，请稍后再试', isError: true);
+          return false;
+        }
+        await Gal.putImageBytes(bytes,
+            name: 'product_${DateTime.now().millisecondsSinceEpoch}');
+        return true;
+      } catch (e) {
+        if (ctx.mounted) _showCopyableError('保存图片失败', '$e');
         return false;
       }
-      await Gal.putImageBytes(bytes,
-          name: 'product_${DateTime.now().millisecondsSinceEpoch}');
-      return true;
-    } catch (e) {
-      if (ctx.mounted) _showCopyableError('保存图片失败', '$e');
-      return false;
     }
-  }
 
     final key = _photoKey(data, barcode);
     final url = _productImageOverrides[key] ?? data.imageUrl ?? '';
@@ -2096,20 +2201,20 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                             hasLocal ? null : original,
                           ),
                           child: InteractiveViewer(
-                          maxScale: 5,
-                          child: hasLocal
-                              ? Image.memory(
-                                  localBytes,
-                                  fit: BoxFit.contain,
-                                  gaplessPlayback: true,
-                                )
-                              : _CachedImage(
-                                  url: original,
-                                  fit: BoxFit.contain,
-                                  radius: 0,
-                                  placeholder: const Icon(Icons.broken_image,
-                                      size: 64, color: Colors.white70),
-                                ),
+                            maxScale: 5,
+                            child: hasLocal
+                                ? Image.memory(
+                                    localBytes,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                  )
+                                : _CachedImage(
+                                    url: original,
+                                    fit: BoxFit.contain,
+                                    radius: 0,
+                                    placeholder: const Icon(Icons.broken_image,
+                                        size: 64, color: Colors.white70),
+                                  ),
                           ),
                         ),
                       ),
@@ -2145,8 +2250,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                       saveMsg = ok ? '已保存到相册' : '保存失败';
                                     });
                                     saveMsgTimer?.cancel();
-                                    saveMsgTimer = Timer(
-                                        const Duration(seconds: 2), () {
+                                    saveMsgTimer =
+                                        Timer(const Duration(seconds: 2), () {
                                       if (ctx.mounted) {
                                         setDialogState(() => saveMsg = '');
                                       }
@@ -2194,8 +2299,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white),
+                                        strokeWidth: 2, color: Colors.white),
                                   ),
                                   const SizedBox(width: 8),
                                 ],
@@ -2266,6 +2370,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     );
     dialog.whenComplete(() => hideTimer?.cancel());
   }
+
   final Map<String, String> _transCache = {};
 
   /// 复制文本到剪贴板并提示
@@ -2316,7 +2421,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   alignment: Alignment.centerLeft,
                   child: Text(
                     productName.isNotEmpty ? productName : '(未命名商品)',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -2337,13 +2443,17 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               alignment: Alignment.centerLeft,
               child: Text(
                 _transCache[productName]!,
-                style: const TextStyle(fontSize: 13, color: Color(0xFFE65100), fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFFE65100),
+                    fontWeight: FontWeight.w500),
               ),
             ),
           ),
       ],
     );
   }
+
   bool _needsTranslation(String text) {
     if (text.isEmpty) return false;
     // 包含中文字符的不需要翻译
@@ -2373,20 +2483,25 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       String? result = await _tryGoogleTranslate(httpClient, text);
 
       // 翻不出来 → 去掉#货号和数字，只留英文再试
-      if (result == null || result.isEmpty || result.toLowerCase() == text.toLowerCase()) {
+      if (result == null ||
+          result.isEmpty ||
+          result.toLowerCase() == text.toLowerCase()) {
         String clean = text
             .replaceAll(RegExp(r'\S*#\S*'), ' ')
             .replaceAll(RegExp(r'\b\d+\b'), ' ')
             .replaceAll(RegExp(r'[^a-zA-Z\s]'), ' ')
             .trim();
-        if (clean.length > 2 && !clean.toLowerCase().contains(text.toLowerCase())) {
+        if (clean.length > 2 &&
+            !clean.toLowerCase().contains(text.toLowerCase())) {
           result = await _tryGoogleTranslate(httpClient, clean);
         }
       }
 
       httpClient.close();
 
-      if (result != null && result.isNotEmpty && result.toLowerCase() != text.toLowerCase()) {
+      if (result != null &&
+          result.isNotEmpty &&
+          result.toLowerCase() != text.toLowerCase()) {
         _transCache[text] = result;
         if (mounted) setState(() {});
         return result;
@@ -2395,16 +2510,20 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     return null;
   }
 
-  Future<String?> _tryGoogleTranslate(HttpClient httpClient, String text) async {
+  Future<String?> _tryGoogleTranslate(
+      HttpClient httpClient, String text) async {
     try {
-      final url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=${Uri.encodeComponent(text)}';
+      final url =
+          'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=${Uri.encodeComponent(text)}';
       final req = await httpClient.getUrl(Uri.parse(url));
       req.headers.set('User-Agent', 'Mozilla/5.0');
       final resp = await req.close().timeout(const Duration(seconds: 5));
       if (resp.statusCode == 200) {
         final body = await resp.transform(utf8.decoder).join();
         final json = jsonDecode(body) as List<dynamic>;
-        if (json.isNotEmpty && json[0] is List && (json[0] as List).isNotEmpty) {
+        if (json.isNotEmpty &&
+            json[0] is List &&
+            (json[0] as List).isNotEmpty) {
           final first = (json[0] as List)[0];
           if (first is List && first.isNotEmpty) {
             return first[0].toString();
@@ -2493,17 +2612,20 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.shopping_cart, size: 14, color: AppConstants.textSecondary),
+                  const Icon(Icons.shopping_cart,
+                      size: 14, color: AppConstants.textSecondary),
                   const SizedBox(width: 4),
-                  const Text('进价：', style: TextStyle(fontSize: 12, color: AppConstants.textSecondary)),
+                  const Text('进价：',
+                      style: TextStyle(
+                          fontSize: 12, color: AppConstants.textSecondary)),
                   Text(
                     'R${_numberToChinese(buyPrice)}',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF8B4513)),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF8B4513)),
                   ),
                   if (AdvancedSettingsService.instance.allowPrice) ...[
                     const SizedBox(width: 3),
-                    const Icon(Icons.edit,
-                        size: 12, color: Color(0xFF8B4513)),
+                    const Icon(Icons.edit, size: 12, color: Color(0xFF8B4513)),
                   ],
                 ],
               ),
@@ -2520,12 +2642,18 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.monetization_on, size: 14, color: Colors.red),
+                    const Icon(Icons.monetization_on,
+                        size: 14, color: Colors.red),
                     const SizedBox(width: 4),
-                    const Text('售价：', style: TextStyle(fontSize: 12, color: AppConstants.textSecondary)),
+                    const Text('售价：',
+                        style: TextStyle(
+                            fontSize: 12, color: AppConstants.textSecondary)),
                     Text(
                       'R${sellPrice.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.red),
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.red),
                     ),
                     if (AdvancedSettingsService.instance.allowPrice) ...[
                       const SizedBox(width: 4),
@@ -2549,7 +2677,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           padding: const EdgeInsets.all(10),
           child: Row(
             children: [
-              const Icon(Icons.warning_amber, color: Color(0xFF8A5300), size: 18),
+              const Icon(Icons.warning_amber,
+                  color: Color(0xFF8A5300), size: 18),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -2688,8 +2817,17 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     bool hasAny(List<String> keys) =>
         errors.any((e) => keys.any((k) => e.contains(k)));
     final isNetwork = hasAny([
-      'socket', '连接', '超时', 'timeout', 'network', 'failed host lookup',
-      'connection', 'http 5', 'http 502', 'http 503', 'http 504',
+      'socket',
+      '连接',
+      '超时',
+      'timeout',
+      'network',
+      'failed host lookup',
+      'connection',
+      'http 5',
+      'http 502',
+      'http 503',
+      'http 504',
     ]);
     final isLogin = hasAny(['登录', 'cookie', '401', '302']);
 
@@ -2735,8 +2873,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                         fontWeight: FontWeight.bold,
                         color: color)),
                 const SizedBox(height: 4),
-                Text(sub,
-                    style: TextStyle(fontSize: 12, color: color)),
+                Text(sub, style: TextStyle(fontSize: 12, color: color)),
               ],
             ),
           ),
@@ -2758,7 +2895,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         child: ExpansionTile(
           title: Text(
             '🔍 原始数据字段 (${data.rawKeys?.split(',').length ?? 0}个)',
-            style: const TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+            style: const TextStyle(
+                fontSize: 12, color: AppConstants.textSecondary),
           ),
           dense: true,
           children: [
@@ -2775,7 +2913,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                       color: AppConstants.textSecondary,
                     ),
                   ),
-                  if (data.numericFields != null && data.numericFields!.isNotEmpty) ...[
+                  if (data.numericFields != null &&
+                      data.numericFields!.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
                       '数字字段: ${data.numericFields}',
@@ -2797,7 +2936,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   // ==================== 补货对话框 ====================
 
-  Widget _actionBtn(String label, IconData icon, Color color, VoidCallback onTap,
+  Widget _actionBtn(
+      String label, IconData icon, Color color, VoidCallback onTap,
       {bool enabled = true}) {
     return SizedBox(
       height: 36,
@@ -2805,39 +2945,46 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         onPressed: enabled ? onTap : null,
         icon: Icon(icon, size: 16),
         label: Text(label, style: const TextStyle(fontSize: 12)),
-        style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppConstants.radiusSm)),
+        style: ElevatedButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppConstants.radiusSm)),
             padding: const EdgeInsets.symmetric(horizontal: 10)),
       ),
     );
   }
 
   void _enqueuePrint(MultiStoreResult r, String printerId) {
-    _printChain = _printChain
-        .then((_) async {
-          await _handleDirectPrint(r, printerId);
-          // 给电脑端打印服务一点收尾时间，再发下一张
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        })
-        .catchError((_) {});
+    if (!AppFeatures.enablePrinting) return;
+    _printChain = _printChain.then((_) async {
+      await _handleDirectPrint(r, printerId);
+      // 给电脑端打印服务一点收尾时间，再发下一张
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }).catchError((_) {});
   }
 
   Future<void> _handleDirectPrint(MultiStoreResult r, String printerId) async {
+    if (!AppFeatures.enablePrinting) return;
     final firstData = _currentProductData(r);
     if (firstData == null) return;
 
     // 用缓存的打印机配置，不重复读磁盘
-    final printer = widget.printerConfigs.where((p) => p.id == printerId).firstOrNull;
+    final printer =
+        widget.printerConfigs.where((p) => p.id == printerId).firstOrNull;
     if (printer == null || printer.ip.isEmpty) {
       _showBanner('请先在配置页设置打印机IP', isError: true);
       return;
     }
     final pcAddr = '${printer.ip}:18888';
-    final barcode = firstData.barcode.isNotEmpty ? firstData.barcode : r.barcode;
+    final barcode =
+        firstData.barcode.isNotEmpty ? firstData.barcode : r.barcode;
     final json = jsonEncode({
-      'barcode': barcode, 'name': firstData.name,
+      'barcode': barcode,
+      'name': firstData.name,
       'price': firstData.sellPrice?.toStringAsFixed(2) ?? '',
-      'supplier': firstData.supplier, 'unit': firstData.unit,
+      'supplier': firstData.supplier,
+      'unit': firstData.unit,
       'templateId': printerId,
       'showPrice': printerId == 'p1' ? '1' : '0',
       'qty': '1',
@@ -2848,12 +2995,16 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       final err = await _postJson(pcAddr, json);
       if (mounted) _showBanner(err ?? '已发送到电脑 ✓', isError: err != null);
     } else {
-      showDialog(context: context, builder: (_) => _PcPrintDialog(
-        json: json, pcAddr: pcAddr,
-        onResult: (err) {
-          if (mounted) _showBanner(err ?? '已发送到电脑 ✓', isError: err != null);
-        },
-      ));
+      showDialog(
+          context: context,
+          builder: (_) => _PcPrintDialog(
+                json: json,
+                pcAddr: pcAddr,
+                onResult: (err) {
+                  if (mounted)
+                    _showBanner(err ?? '已发送到电脑 ✓', isError: err != null);
+                },
+              ));
     }
   }
 
@@ -2864,14 +3015,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       final port = int.tryParse(parts.length > 1 ? parts[1] : '18888') ?? 18888;
       final body = utf8.encode(json);
       // 头+体一次性合并，避免拆包
-      final all = utf8.encode(
-          'POST / HTTP/1.1\r\n'
-          'Host: $addr\r\n'
-          'Content-Type: application/json\r\n'
-          'Content-Length: ${body.length}\r\n'
-          'Connection: close\r\n'
-          '\r\n') + body;
-      final socket = await Socket.connect(ip, port, timeout: const Duration(seconds: 5));
+      final all = utf8.encode('POST / HTTP/1.1\r\n'
+              'Host: $addr\r\n'
+              'Content-Type: application/json\r\n'
+              'Content-Length: ${body.length}\r\n'
+              'Connection: close\r\n'
+              '\r\n') +
+          body;
+      final socket =
+          await Socket.connect(ip, port, timeout: const Duration(seconds: 5));
       socket.add(all);
       await socket.flush();
       await socket.close();
@@ -2882,6 +3034,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   }
 
   void _handleRestock(MultiStoreResult r, {bool booking = false}) {
+    if (!AppFeatures.enableRestock) return;
     HapticFeedback.mediumImpact();
     final firstData = _currentProductData(r);
     final barcode = (firstData?.barcode.isNotEmpty == true)
@@ -2889,7 +3042,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         : r.barcode;
     // 查询结果图片：仅真正的商品图才传递（排除系统无图占位 default_200x200）
     String? prefillImageUrl;
-    final srcImage = _productImageOverrides[barcode] ?? firstData?.imageUrl ?? '';
+    final srcImage =
+        _productImageOverrides[barcode] ?? firstData?.imageUrl ?? '';
     final hasRealImage =
         srcImage.isNotEmpty && !srcImage.contains('default_200x200');
     if (hasRealImage) {
@@ -2904,8 +3058,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       // 必须按首页门店顺序（store1、store2…），不能按请求完成先后：
       // 并发查询时哪个店先回来，map 里就先插入哪个，会让老店排到新店前面
       final entries = r.stores.entries.toList()
-        ..sort((a, b) =>
-            _storeKeyOrder(a.key).compareTo(_storeKeyOrder(b.key)));
+        ..sort(
+            (a, b) => _storeKeyOrder(a.key).compareTo(_storeKeyOrder(b.key)));
       for (final e in entries) {
         final st = e.value.data?.stock;
         if (st != null) storeStocks[e.value.storeName] = _fmtNum(st);
@@ -2951,11 +3105,13 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.timer_outlined, size: 13, color: AppConstants.textSecondary),
+                      const Icon(Icons.timer_outlined,
+                          size: 13, color: AppConstants.textSecondary),
                       const SizedBox(width: 3),
                       Text(
                         _elapsedText,
-                        style: const TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+                        style: const TextStyle(
+                            fontSize: 12, color: AppConstants.textSecondary),
                       ),
                     ],
                   ),
@@ -2991,17 +3147,17 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                           vertical: 12,
                         ),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+                          borderRadius:
+                              BorderRadius.circular(AppConstants.radiusSm),
                         ),
-                        suffixIconConstraints: const BoxConstraints(
-                            minWidth: 34, minHeight: 34),
+                        suffixIconConstraints:
+                            const BoxConstraints(minWidth: 34, minHeight: 34),
                         suffixIcon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (_barcodeLetters)
                               IconButton(
-                                onPressed:
-                                    _dataBusy ? null : _pasteIntoBarcode,
+                                onPressed: _dataBusy ? null : _pasteIntoBarcode,
                                 tooltip: '粘贴',
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.compact,
@@ -3012,12 +3168,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                     color: AppConstants.textSecondary),
                               ),
                             IconButton(
-                              onPressed: _dataBusy
-                                  ? null
-                                  : _toggleBarcodeKeyboard,
-                              tooltip: _barcodeLetters
-                                  ? '切换数字键盘'
-                                  : '切换字母键盘',
+                              onPressed:
+                                  _dataBusy ? null : _toggleBarcodeKeyboard,
+                              tooltip: _barcodeLetters ? '切换数字键盘' : '切换字母键盘',
                               padding: EdgeInsets.zero,
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
@@ -3060,7 +3213,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                     onPressed: (_querying || widget.verifying || _dataBusy)
                         ? null
                         : () async {
-                            final result = await Navigator.of(context).push<String>(
+                            final result =
+                                await Navigator.of(context).push<String>(
                               MaterialPageRoute(
                                 builder: (_) => ScannerView(
                                   onDetect: (b) => Navigator.pop(context, b),
@@ -3080,8 +3234,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                       backgroundColor: AppConstants.primaryColor,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                            AppConstants.radiusSm),
+                        borderRadius:
+                            BorderRadius.circular(AppConstants.radiusSm),
                       ),
                     ),
                     child: BarcodeIcon(size: 22, color: Colors.white),
@@ -3095,15 +3249,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               width: double.infinity,
               height: 42,
               child: ElevatedButton(
-                onPressed: (_querying || widget.verifying || _uploadingProductImage)
-                    ? null
-                    : () => _query(_barcodeController.text),
+                onPressed:
+                    (_querying || widget.verifying || _uploadingProductImage)
+                        ? null
+                        : () => _query(_barcodeController.text),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppConstants.primaryColor,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.circular(AppConstants.radiusSm),
+                    borderRadius: BorderRadius.circular(AppConstants.radiusSm),
                   ),
                 ),
                 child: _querying
@@ -3152,7 +3306,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       if (storeKey == keys[0]) return _transferQty;
       return -_transferQty;
     }
-    if (storeKey == _transferTarget && _transferSource != null) return _transferQty.abs();
+    if (storeKey == _transferTarget && _transferSource != null)
+      return _transferQty.abs();
     if (storeKey == _transferSource) return -_transferQty.abs();
     return 0;
   }
@@ -3161,7 +3316,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     final keys = _getStoreKeys();
     if (keys.length == 2) return TransferBtnType.add;
     if (_transferQty == 0) return TransferBtnType.add;
-    if (storeKey == _transferTarget || storeKey == _transferSource) return TransferBtnType.add;
+    if (storeKey == _transferTarget || storeKey == _transferSource)
+      return TransferBtnType.add;
     return TransferBtnType.swap;
   }
 
@@ -3208,7 +3364,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
 
   Widget _hintDot(Color color) {
     return Container(
-      width: 10, height: 10,
+      width: 10,
+      height: 10,
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
@@ -3217,7 +3374,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     );
   }
 
-  List<Widget> _buildStoreCardsWithArrows(List<String> keys, MultiStoreResult r) {
+  List<Widget> _buildStoreCardsWithArrows(
+      List<String> keys, MultiStoreResult r) {
     final widgets = <Widget>[];
     for (int i = 0; i < keys.length; i++) {
       final key = keys[i];
@@ -3236,9 +3394,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           stockController: _editStockKey == key ? _editStockController : null,
           onEditConfirm: _onEditCheckTap,
           // 点库存卡里的单位 → 打开单位修改（入口从商品信息卡挪到这里）
-          onUnitTap: entry.data == null
-              ? null
-              : () => _showUnitEditor(entry.data!),
+          onUnitTap:
+              entry.data == null ? null : () => _showUnitEditor(entry.data!),
         ),
       ));
 
@@ -3328,7 +3485,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     setState(() {
       _editStockKey = storeKey;
       _editStockController.text = storeData?.stock?.toString() ?? '';
-      _editStockController.selection = TextSelection(baseOffset: 0, extentOffset: _editStockController.text.length);
+      _editStockController.selection = TextSelection(
+          baseOffset: 0, extentOffset: _editStockController.text.length);
     });
   }
 
@@ -3416,8 +3574,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             // 收尾清理：没有门店标识的库存行 + 误写的「更新全部库存…」行，
             // 全部清掉，只留下各门店带标识的记录。
             dropMatcher: (l) =>
-                l.contains('更新全部库存') ||
-                QueryService.isUnlabeledStockNote(l),
+                l.contains('更新全部库存') || QueryService.isUnlabeledStockNote(l),
           );
           if (descErr != null) noteSkipped.add('${t.st.storeName}：$descErr');
         }
@@ -3499,14 +3656,16 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                   children: [
                     Text(
                       '选择供货商',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                     if (current.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           '当前：$current',
-                          style: const TextStyle(fontSize: 13, color: AppConstants.textSecondary),
+                          style: const TextStyle(
+                              fontSize: 13, color: AppConstants.textSecondary),
                         ),
                       ),
                     if (recents.isNotEmpty) ...[
@@ -3588,19 +3747,28 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                             ? const [
                                 Padding(
                                   padding: EdgeInsets.all(16),
-                                  child: Text('无匹配供货商', style: TextStyle(color: AppConstants.textSecondary)),
+                                  child: Text('无匹配供货商',
+                                      style: TextStyle(
+                                          color: AppConstants.textSecondary)),
                                 ),
                               ]
                             : filtered
                                 .map((o) => ListTile(
                                       dense: true,
                                       leading: Icon(
-                                        o == selected ? Icons.radio_button_checked : Icons.radio_button_off,
-                                        color: o == selected ? const Color(0xFF28a745) : AppConstants.textSecondary,
+                                        o == selected
+                                            ? Icons.radio_button_checked
+                                            : Icons.radio_button_off,
+                                        color: o == selected
+                                            ? const Color(0xFF28a745)
+                                            : AppConstants.textSecondary,
                                       ),
-                                      title: Text(o, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      title: Text(o,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
                                       selected: o == selected,
-                                      onTap: () => setSheetState(() => selected = o),
+                                      onTap: () =>
+                                          setSheetState(() => selected = o),
                                     ))
                                 .toList(),
                       ),
@@ -3747,15 +3915,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             descErrors.add('${store.name}：$e');
           }
         }
-        _showBanner(descErrors.isEmpty
-            ? '供货商已更新为「$newSupplier」✓（$syncedCount 个门店）'
-            : '供货商已更新为「$newSupplier」，描述未写入：${descErrors.join('；')}',
+        _showBanner(
+            descErrors.isEmpty
+                ? '供货商已更新为「$newSupplier」✓（$syncedCount 个门店）'
+                : '供货商已更新为「$newSupplier」，描述未写入：${descErrors.join('；')}',
             isError: descErrors.isNotEmpty);
       } else {
         final notLoggedText =
             notLogged.isEmpty ? '' : '（未登录：${notLogged.join('、')}）';
-        _showBanner('部分同步失败：${errors.join('；')}$notLoggedText',
-            isError: true);
+        _showBanner('部分同步失败：${errors.join('；')}$notLoggedText', isError: true);
       }
     } finally {
       if (mounted) setState(() => _syncingProductData = false);
@@ -3766,8 +3934,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   void _showProductNameEditor(ProductData data) {
     // 高级设置里关掉了：入口图标已经不显示，这里静默忽略，不再弹提示
     if (!AdvancedSettingsService.instance.allowProductName) return;
-    final current =
-        _productNameOverrides[_productKey(data)] ?? data.name;
+    final current = _productNameOverrides[_productKey(data)] ?? data.name;
     final controller = TextEditingController(text: current);
     showDialog(
       context: context,
@@ -3815,8 +3982,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
   }
 
   /// 把新商品名称同步到银豹（仅勾选门店），并更新本地所有门店卡片显示
-  Future<void> _syncProductNameChange(
-      ProductData data, String newName) async {
+  Future<void> _syncProductNameChange(ProductData data, String newName) async {
     final key = _productKey(data);
     final current = _productNameOverrides[key] ?? data.name;
     if (current == newName) {
@@ -3908,7 +4074,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           _chosenProduct = _chosenProduct!.copyWith(name: newName);
         }
         if (_lastResult != null) {
-          final stores = Map<String, StoreStockResult>.from(_lastResult!.stores);
+          final stores =
+              Map<String, StoreStockResult>.from(_lastResult!.stores);
           for (final entry in stores.entries) {
             final old = entry.value;
             if (old.data == null) continue;
@@ -3950,9 +4117,10 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             descErrors.add('${store.name}：$e');
           }
         }
-        _showBanner(descErrors.isEmpty
-            ? '商品名称已更新为「$newName」✓'
-            : '商品名称已更新为「$newName」，描述未写入：${descErrors.join('；')}',
+        _showBanner(
+            descErrors.isEmpty
+                ? '商品名称已更新为「$newName」✓'
+                : '商品名称已更新为「$newName」，描述未写入：${descErrors.join('；')}',
             isError: descErrors.isNotEmpty);
       } else {
         _showBanner('部分同步失败：${errors.join('；')}', isError: true);
@@ -4141,9 +4309,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     try {
       if (canOfficialSync && hqSource != null) {
         final source = hqSource;
-        final targets = widget.configs
-            .where((c) => c.storeKey != source.storeKey)
-            .toList();
+        final targets =
+            widget.configs.where((c) => c.storeKey != source.storeKey).toList();
         final (globalErr, results) =
             await widget.queryService.syncProductPriceToStores(
           source: source,
@@ -4202,7 +4369,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           );
         }
         if (_lastResult != null) {
-          final stores = Map<String, StoreStockResult>.from(_lastResult!.stores);
+          final stores =
+              Map<String, StoreStockResult>.from(_lastResult!.stores);
           for (final entry in stores.entries) {
             final old = entry.value;
             if (old.data == null) continue;
@@ -4261,9 +4429,10 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             : maxNoteConcurrent;
         await Future.wait(
             List<Future<void>>.generate(noteWorkers, (_) => noteWorker()));
-        _showBanner(descErrors.isEmpty
-            ? '$label已更新为 R$priceText ✓'
-            : '$label已更新为 R$priceText，描述未写入：${descErrors.join('；')}',
+        _showBanner(
+            descErrors.isEmpty
+                ? '$label已更新为 R$priceText ✓'
+                : '$label已更新为 R$priceText，描述未写入：${descErrors.join('；')}',
             isError: descErrors.isNotEmpty);
       } else {
         _showBanner('部分同步失败：${errors.join('；')}', isError: true);
@@ -4325,8 +4494,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       _showCopyableError(
         '读取门店分类失败',
         '门店：${store.name}\n'
-        '原因：${(res.error == null || res.error!.isEmpty) ? '该门店还没有商品分类' : res.error}\n\n'
-        '返回原文：\n${res.debug.isEmpty ? '(空)' : res.debug}',
+            '原因：${(res.error == null || res.error!.isEmpty) ? '该门店还没有商品分类' : res.error}\n\n'
+            '返回原文：\n${res.debug.isEmpty ? '(空)' : res.debug}',
       );
       return;
     }
@@ -4409,8 +4578,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                 width: 10,
                                 height: 10,
                                 child: CustomPaint(
-                                  painter:
-                                      _TriPainter(color: AppConstants.textSecondary),
+                                  painter: _TriPainter(
+                                      color: AppConstants.textSecondary),
                                 ),
                               ),
                               const SizedBox(width: 3),
@@ -4449,8 +4618,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('取消')),
+                onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppConstants.primaryColor,
@@ -4495,8 +4663,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         ? widget.configs.toList()
         : widget.configs.where((c) => c.enabled).toList();
     if (targets.isEmpty) {
-      _showCopyableError('无法同步分类',
-          '当前没有任何门店配置，请先在配置页添加并登录门店。');
+      _showCopyableError('无法同步分类', '当前没有任何门店配置，请先在配置页添加并登录门店。');
       return;
     }
     final opName = await _ensureOperatorName();
@@ -4603,6 +4770,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       if (mounted) setState(() => _syncingProductData = false);
     }
   }
+
   /// 双击单位：只从该门店「已有的单位」里选（不支持自定义输入，避免银豹报错）
   Future<void> _showUnitEditor(ProductData data) async {
     // 高级设置里关掉了：入口图标已经不显示，这里静默忽略，不再弹提示
@@ -4627,8 +4795,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       _showCopyableError(
         '读取门店单位失败',
         '门店：${unitStore.name}\n'
-        '原因：${unitErr.isEmpty ? '该门店还没有商品单位' : unitErr}\n\n'
-        '单位只能从银豹后台已有的单位里选，请先在该门店「商品单位」里新增后再试。',
+            '原因：${unitErr.isEmpty ? '该门店还没有商品单位' : unitErr}\n\n'
+            '单位只能从银豹后台已有的单位里选，请先在该门店「商品单位」里新增后再试。',
       );
       return;
     }
@@ -4670,8 +4838,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                                     : AppConstants.textSecondary,
                               ),
                               title: Text(u.$2,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
                               selected: u.$2 == selected,
                               onTap: () =>
                                   setDialogState(() => selected = u.$2),
@@ -4734,8 +4901,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       return;
     }
     _showBanner('正在读取单位诊断…', sticky: true);
-    final text = await widget.queryService
-        .buildUnitDiagnostic(unitStore, barcode, productUid: data.uid?.toString());
+    final text = await widget.queryService.buildUnitDiagnostic(
+        unitStore, barcode,
+        productUid: data.uid?.toString());
     if (!mounted) return;
     _showBanner('诊断已生成');
     _showCopyableError('单位字段诊断（复制发给管理员）', text);
@@ -4772,8 +4940,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         ? <StoreConfig>[]
         : widget.configs.where((c) => c.enabled).toList();
     if (!canOfficialSync && targetStores.isEmpty) {
-      _showCopyableError('无法同步单位',
-          '没有勾选任何门店。请在门店卡片上勾选要同步的门店后重试。');
+      _showCopyableError('无法同步单位', '没有勾选任何门店。请在门店卡片上勾选要同步的门店后重试。');
       return;
     }
     if (canOfficialSync && hqSource == null) {
@@ -4800,9 +4967,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     try {
       if (canOfficialSync && hqSource != null) {
         final source = hqSource;
-        final targets = widget.configs
-            .where((c) => c.storeKey != source.storeKey)
-            .toList();
+        final targets =
+            widget.configs.where((c) => c.storeKey != source.storeKey).toList();
         final res = await widget.queryService.syncProductUnitToStores(
           source: source,
           targets: targets,
@@ -4948,8 +5114,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             productUid: data.uid?.toString());
     if (!mounted) return;
     if (err != null) {
-      _showCopyableError('读取扩展条码原文失败',
-          '门店：${store.name}\n条码：$barcode\n原因：$err');
+      _showCopyableError(
+          '读取扩展条码原文失败', '门店：${store.name}\n条码：$barcode\n原因：$err');
       return;
     }
     final desc = (product?['description'] ?? '').toString();
@@ -4997,8 +5163,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       _showCopyableError(
         '读取扩展条码失败',
         '门店：${readStore.name}\n'
-        '条码：$barcode\n'
-        '原因：$err',
+            '条码：$barcode\n'
+            '原因：$err',
       );
       return;
     }
@@ -5126,8 +5292,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                 }
                 final dupMain = codes.where((c) => c == barcode).toList();
                 if (dupMain.isNotEmpty) {
-                  setDialogState(() =>
-                      rowError = '扩展条码不能和主条码重复：${dupMain.join('、')}');
+                  setDialogState(
+                      () => rowError = '扩展条码不能和主条码重复：${dupMain.join('、')}');
                   return;
                 }
                 Navigator.pop(ctx);
@@ -5219,8 +5385,7 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         ? <StoreConfig>[]
         : widget.configs.where((c) => c.enabled).toList();
     if (!canOfficialSync && targetStores.isEmpty) {
-      _showCopyableError('无法增加扩展条码',
-          '没有勾选任何门店。请在门店卡片上勾选要同步的门店后重试。');
+      _showCopyableError('无法增加扩展条码', '没有勾选任何门店。请在门店卡片上勾选要同步的门店后重试。');
       return;
     }
     if (canOfficialSync && hqSource == null) {
@@ -5245,12 +5410,11 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     try {
       if (canOfficialSync && hqSource != null) {
         final source = hqSource;
-        final targets = widget.configs
-            .where((c) => c.storeKey != source.storeKey)
-            .toList();
+        final targets =
+            widget.configs.where((c) => c.storeKey != source.storeKey).toList();
         final noteLabel = QueryService.extBarcodeNoteLabel(codes, existing);
-        final (gErr, results) = await widget.queryService
-            .syncProductExtBarcodesToStores(
+        final (gErr, results) =
+            await widget.queryService.syncProductExtBarcodesToStores(
           source: source,
           targets: targets,
           barcode: barcode,
@@ -5277,8 +5441,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
       } else {
         for (final store in targetStores) {
           try {
-            final (err, before) = await widget.queryService
-                .updateProductExtBarcodes(
+            final (err, before) =
+                await widget.queryService.updateProductExtBarcodes(
               store,
               barcode,
               codes: codes,
@@ -5449,14 +5613,16 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               padding: const EdgeInsets.all(16),
               child: Text(
                 '从哪个店调出到「${storeNames[targetKey] ?? targetKey}」？',
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
             ),
             ...otherKeys.map((k) => ListTile(
                   leading: const Icon(Icons.arrow_forward, color: Colors.red),
                   title: Text(storeNames[k] ?? k),
                   subtitle: _lastResult?.stores[k]?.data?.stock != null
-                      ? Text('当前库存: ${_formatStockStr(_lastResult!.stores[k]!.data!.stock)} ${_lastResult!.stores[k]!.data!.unit}')
+                      ? Text(
+                          '当前库存: ${_formatStockStr(_lastResult!.stores[k]!.data!.stock)} ${_lastResult!.stores[k]!.data!.unit}')
                       : null,
                   onTap: () {
                     Navigator.pop(ctx);
@@ -5525,12 +5691,15 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     String targetKey, sourceKey;
     if (keys.length == 2) {
       if (_transferQty > 0) {
-        targetKey = keys[0]; sourceKey = keys[1];
+        targetKey = keys[0];
+        sourceKey = keys[1];
       } else {
-        targetKey = keys[1]; sourceKey = keys[0];
+        targetKey = keys[1];
+        sourceKey = keys[0];
       }
     } else {
-      targetKey = _transferTarget!; sourceKey = _transferSource!;
+      targetKey = _transferTarget!;
+      sourceKey = _transferSource!;
     }
 
     final targetResult = _lastResult!.stores[targetKey];
@@ -5547,9 +5716,11 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     }
 
     final barcode = (_lastResult!.stores.values
-        .firstWhere((s) => s.data?.barcode.isNotEmpty == true,
-            orElse: () => _lastResult!.stores.values.first)
-        .data?.barcode ?? _lastResult!.barcode);
+            .firstWhere((s) => s.data?.barcode.isNotEmpty == true,
+                orElse: () => _lastResult!.stores.values.first)
+            .data
+            ?.barcode ??
+        _lastResult!.barcode);
     if (barcode.isEmpty) return;
 
     // 调货也会改库存，需要操作员姓名写商品描述（已保存过则不弹窗）
@@ -5566,8 +5737,10 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     {
       final srcData = sourceResult.data;
       final tgtData = targetResult.data;
-      if (srcData == null || tgtData == null ||
-          srcData.stock == null || tgtData.stock == null) {
+      if (srcData == null ||
+          tgtData == null ||
+          srcData.stock == null ||
+          tgtData.stock == null) {
         if (mounted) {
           setState(() => _querying = false);
           _showBanner('门店库存数据缺失，无法调货', isError: true);
@@ -5603,9 +5776,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
             srcStock,
             productUid: srcData.uid?.toString(),
           );
-          rollbackMsg = rbErr == null
-              ? '；已回滚来源店库存'
-              : '；来源店已减 $qty 件，回滚失败请手动核对（$rbErr）';
+          rollbackMsg =
+              rbErr == null ? '；已回滚来源店库存' : '；来源店已减 $qty 件，回滚失败请手动核对（$rbErr）';
         }
       }
       if (mounted) {
@@ -5685,8 +5857,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
     required String error,
   }) {
     final now = DateTime.now();
-    final timeStr = '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')} '
-        '${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}:${now.second.toString().padLeft(2,'0')}';
+    final timeStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
 
     final report = StringBuffer();
     report.writeln('【调货失败通知】');
@@ -5760,9 +5933,8 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
         e.contains('network') ||
         e.contains('failed host lookup') ||
         e.contains('connection');
-    final shown = isNetwork
-        ? '网络错误：连接不上服务器，请检查手机网络或门店服务器。\n原始错误：$error'
-        : error;
+    final shown =
+        isNetwork ? '网络错误：连接不上服务器，请检查手机网络或门店服务器。\n原始错误：$error' : error;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
@@ -5834,20 +6006,24 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
               padding: EdgeInsets.fromLTRB(14, 0, 14, 10),
               child: Text(
                 '暂无门店配置，请切换到「配置」Tab 添加',
-                style: TextStyle(fontSize: 12, color: AppConstants.textSecondary),
+                style:
+                    TextStyle(fontSize: 12, color: AppConstants.textSecondary),
               ),
             )
           else
             ...visibleConfigs.map((config) {
               final loggedIn = _loginStatuses[config.storeKey] ?? false;
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                 child: Row(
                   children: [
                     Icon(
                       loggedIn ? Icons.check_circle : Icons.cancel,
                       size: 14,
-                      color: loggedIn ? AppConstants.successColor : AppConstants.errorColor,
+                      color: loggedIn
+                          ? AppConstants.successColor
+                          : AppConstants.errorColor,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -5861,7 +6037,9 @@ class _QueryPageState extends State<QueryPage> with AutomaticKeepAliveClientMixi
                       loggedIn ? '已登录' : '未登录',
                       style: TextStyle(
                         fontSize: 11,
-                        color: loggedIn ? AppConstants.successColor : AppConstants.errorColor,
+                        color: loggedIn
+                            ? AppConstants.successColor
+                            : AppConstants.errorColor,
                       ),
                     ),
                   ],
@@ -5880,8 +6058,10 @@ class _PcPrintDialog extends StatefulWidget {
   final String json;
   final String pcAddr;
   final void Function(String? error)? onResult;
-  const _PcPrintDialog({required this.json, required this.pcAddr, this.onResult});
-  @override State<_PcPrintDialog> createState() => _PcPrintDialogState();
+  const _PcPrintDialog(
+      {required this.json, required this.pcAddr, this.onResult});
+  @override
+  State<_PcPrintDialog> createState() => _PcPrintDialogState();
 }
 
 class _PcPrintDialogState extends State<_PcPrintDialog> {
@@ -5891,16 +6071,25 @@ class _PcPrintDialogState extends State<_PcPrintDialog> {
   late String _json;
   String _templateId = '';
 
-  @override void initState() {
+  @override
+  void initState() {
     super.initState();
-    _templateId = RegExp(r'"templateId":"([^"]*)"').firstMatch(widget.json)?.group(1) ?? '';
+    _templateId =
+        RegExp(r'"templateId":"([^"]*)"').firstMatch(widget.json)?.group(1) ??
+            '';
     _json = widget.json;
     _loadPriceMemory();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      _qtyCtrl.selection =
+          TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
     });
   }
-  @override void dispose() { _qtyCtrl.dispose(); super.dispose(); }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _loadPriceMemory() async {
     final prefs = await SharedPreferences.getInstance();
@@ -5918,7 +6107,8 @@ class _PcPrintDialogState extends State<_PcPrintDialog> {
     final qty = int.tryParse(_qtyCtrl.text) ?? 1;
     if (qty < 1) return;
     // 更新数量+价格
-    _json = _json.replaceAll(RegExp(r'"showPrice":"[01]"'), '"showPrice":"${_showPrice ? "1" : "0"}"');
+    _json = _json.replaceAll(RegExp(r'"showPrice":"[01]"'),
+        '"showPrice":"${_showPrice ? "1" : "0"}"');
     _json = _json.replaceAll(RegExp(r'"qty":"\d+"'), '"qty":"$qty"');
     setState(() => _busy = true);
     try {
@@ -5926,16 +6116,18 @@ class _PcPrintDialogState extends State<_PcPrintDialog> {
       final ip = parts[0];
       final pt = int.tryParse(parts.length > 1 ? parts[1] : '18888') ?? 18888;
       final body = utf8.encode(_json);
-      final all = utf8.encode(
-          'POST / HTTP/1.1\r\n'
-          'Host: ${widget.pcAddr}\r\n'
-          'Content-Type: application/json\r\n'
-          'Content-Length: ${body.length}\r\n'
-          'Connection: close\r\n'
-          '\r\n') + body;
-      final s = await Socket.connect(ip, pt, timeout: const Duration(seconds: 5));
+      final all = utf8.encode('POST / HTTP/1.1\r\n'
+              'Host: ${widget.pcAddr}\r\n'
+              'Content-Type: application/json\r\n'
+              'Content-Length: ${body.length}\r\n'
+              'Connection: close\r\n'
+              '\r\n') +
+          body;
+      final s =
+          await Socket.connect(ip, pt, timeout: const Duration(seconds: 5));
       s.add(all);
-      await s.flush(); await s.close();
+      await s.flush();
+      await s.close();
       if (mounted) {
         Navigator.pop(context);
         widget.onResult?.call(null);
@@ -5954,34 +6146,56 @@ class _PcPrintDialogState extends State<_PcPrintDialog> {
       title: const Text('打印', style: TextStyle(fontSize: 16)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
-          const Text('数量:', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          const Text('数量:',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           const SizedBox(width: 12),
-          SizedBox(width: 100, child: TextField(
-            controller: _qtyCtrl, keyboardType: AppConstants.numberKeyboard(), autofocus: true,
-            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10), border: OutlineInputBorder()),
-            onSubmitted: (_) => _doPrint(),
-          )),
+          SizedBox(
+              width: 100,
+              child: TextField(
+                controller: _qtyCtrl,
+                keyboardType: AppConstants.numberKeyboard(),
+                autofocus: true,
+                decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder()),
+                onSubmitted: (_) => _doPrint(),
+              )),
           if (_json.contains('"showPrice"')) ...[
             const SizedBox(width: 16),
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Checkbox(value: _showPrice, onChanged: (v) {
-                setState(() {
-                  _showPrice = v ?? true;
-                  _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
-                });
-                _savePriceMemory(v ?? true);
-              }, visualDensity: VisualDensity.compact),
+              Checkbox(
+                  value: _showPrice,
+                  onChanged: (v) {
+                    setState(() {
+                      _showPrice = v ?? true;
+                      _qtyCtrl.selection = TextSelection(
+                          baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+                    });
+                    _savePriceMemory(v ?? true);
+                  },
+                  visualDensity: VisualDensity.compact),
               const Text('价格', style: TextStyle(fontSize: 13)),
             ]),
           ],
         ]),
       ]),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('取消')),
         ElevatedButton(
           onPressed: _busy ? null : _doPrint,
-          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1976D2), foregroundColor: Colors.white),
-          child: _busy ? const SizedBox(width:16,height:16,child: CircularProgressIndicator(strokeWidth:2,color:Colors.white)) : const Text('打印'),
+          style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1976D2),
+              foregroundColor: Colors.white),
+          child: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white))
+              : const Text('打印'),
         ),
       ],
     );
@@ -6074,7 +6288,6 @@ class _CachedImageState extends State<_CachedImage> {
   }
 }
 
-
 /// 多个门店中的同一个候选商品（含各门店库存，避免互相覆盖）
 class _CandidateChoice {
   ProductData product;
@@ -6101,8 +6314,7 @@ class _CandidatePickerDialog extends StatefulWidget {
   });
 
   @override
-  State<_CandidatePickerDialog> createState() =>
-      _CandidatePickerDialogState();
+  State<_CandidatePickerDialog> createState() => _CandidatePickerDialogState();
 }
 
 enum _CandidateSortField { none, price, stock, time }
@@ -6110,6 +6322,7 @@ enum _CandidateSortField { none, price, stock, time }
 class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
   _CandidateSortField _sortField = _CandidateSortField.none;
   bool _sortDesc = true;
+
   /// 当前正在放大的图片 URL（null = 正常列表）
   String? _previewUrl;
 
@@ -6186,9 +6399,9 @@ class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
       },
     );
   }
+
   /// 一行内容（多结果列表用）
-  Widget _kvLine(String text,
-      {Color? color, bool bold = false}) {
+  Widget _kvLine(String text, {Color? color, bool bold = false}) {
     return Padding(
       padding: EdgeInsets.zero,
       child: Text(
@@ -6223,131 +6436,136 @@ class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
           children: [
             Positioned.fill(
               child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
-              child: Row(
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(widget.title,
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          tooltip: '关闭',
+                          icon: const Icon(Icons.close, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _sortChip('默认', _CandidateSortField.none),
+                        _sortChip('售价', _CandidateSortField.price),
+                        _sortChip('库存', _CandidateSortField.stock),
+                        _sortChip('时间', _CandidateSortField.time),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Divider(height: 1),
                   Expanded(
-                    child: Text(widget.title,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600)),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  _sortChip('默认', _CandidateSortField.none),
-                  _sortChip('售价', _CandidateSortField.price),
-                  _sortChip('库存', _CandidateSortField.stock),
-                  _sortChip('时间', _CandidateSortField.time),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.separated(
-                itemCount: entries.length,
-                separatorBuilder: (_, __) =>
-                    const Divider(height: 1, indent: 12, endIndent: 12),
-                itemBuilder: (ctx, i) {
-                  final entry = entries[i];
-                  final p = entry.product;
-                  final stockParts = entry.storeStocks.entries.map((e) {
-                    final storeLabel = widget.storeNames[e.key] ??
-                        entry.storeNamesOfMatch[e.key] ??
-                        e.key;
-                    final v = e.value;
-                    final stockStr = v != null ? _fmtStockNum(v) : '—';
-                    return '$storeLabel: $stockStr';
-                  }).toList();
-                  final stockText =
-                      stockParts.isEmpty ? '' : '库存：${stockParts.join('  ')}';
-                  final showThumb = _hasImage(p);
-                  return InkWell(
-                    onTap: () => Navigator.pop(ctx, entry),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 点图片先放大，点文字区域才选中
-                          GestureDetector(
-                            onTap: showThumb
-                                ? () => setState(() => _previewUrl = p.imageUrl!)
-                                : null,
-                            child: SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: showThumb
-                                  ? _CachedImage(
-                                      url: p.imageUrl!,
-                                      width: 48,
-                                      height: 48,
-                                      decodeWidth: 96,
-                                      decodeHeight: 96,
-                                      radius: 6,
-                                    )
-                                  : const Icon(Icons.inventory_2_outlined,
-                                      color: AppConstants.primaryColor,
-                                      size: 34),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
+                    child: ListView.separated(
+                      itemCount: entries.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, indent: 12, endIndent: 12),
+                      itemBuilder: (ctx, i) {
+                        final entry = entries[i];
+                        final p = entry.product;
+                        final stockParts = entry.storeStocks.entries.map((e) {
+                          final storeLabel = widget.storeNames[e.key] ??
+                              entry.storeNamesOfMatch[e.key] ??
+                              e.key;
+                          final v = e.value;
+                          final stockStr = v != null ? _fmtStockNum(v) : '—';
+                          return '$storeLabel: $stockStr';
+                        }).toList();
+                        final stockText = stockParts.isEmpty
+                            ? ''
+                            : '库存：${stockParts.join('  ')}';
+                        final showThumb = _hasImage(p);
+                        return InkWell(
+                          onTap: () => Navigator.pop(ctx, entry),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  p.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600),
+                                // 点图片先放大，点文字区域才选中
+                                GestureDetector(
+                                  onTap: showThumb
+                                      ? () => setState(
+                                          () => _previewUrl = p.imageUrl!)
+                                      : null,
+                                  child: SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: showThumb
+                                        ? _CachedImage(
+                                            url: p.imageUrl!,
+                                            width: 48,
+                                            height: 48,
+                                            decodeWidth: 96,
+                                            decodeHeight: 96,
+                                            radius: 6,
+                                          )
+                                        : const Icon(Icons.inventory_2_outlined,
+                                            color: AppConstants.primaryColor,
+                                            size: 34),
+                                  ),
                                 ),
-                                const SizedBox(height: 2),
-                                _kvLine('条码：${p.barcode}'),
-                                if (p.supplier.trim().isNotEmpty)
-                                  _kvLine('供货商：${p.supplier}'),
-                                if (p.unit.trim().isNotEmpty && p.unit != '—')
-                                  _kvLine('单位：${p.unit}'),
-                                if (p.sellPrice != null)
-                                  _kvLine(
-                                    '售价：R${p.sellPrice!.toStringAsFixed(2)}',
-                                    color: Colors.red,
-                                    bold: true,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        p.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      _kvLine('条码：${p.barcode}'),
+                                      if (p.supplier.trim().isNotEmpty)
+                                        _kvLine('供货商：${p.supplier}'),
+                                      if (p.unit.trim().isNotEmpty &&
+                                          p.unit != '—')
+                                        _kvLine('单位：${p.unit}'),
+                                      if (p.sellPrice != null)
+                                        _kvLine(
+                                          '售价：R${p.sellPrice!.toStringAsFixed(2)}',
+                                          color: Colors.red,
+                                          bold: true,
+                                        ),
+                                      if (stockText.isNotEmpty)
+                                        _kvLine(stockText),
+                                      if (p.createDate.trim().isNotEmpty)
+                                        _kvLine(
+                                          '创建：${p.createDate}',
+                                          color: AppConstants.textSecondary,
+                                        ),
+                                    ],
                                   ),
-                                if (stockText.isNotEmpty) _kvLine(stockText),
-                                if (p.createDate.trim().isNotEmpty)
-                                  _kvLine(
-                                    '创建：${p.createDate}',
-                                    color: AppConstants.textSecondary,
-                                  ),
+                                ),
+                                const Icon(Icons.chevron_right, size: 20),
                               ],
                             ),
                           ),
-                          const Icon(Icons.chevron_right, size: 20),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
+                  ),
+                ],
               ),
             ),
             // 放大图盖在同一弹窗内，不会被其他页面遮挡
@@ -6370,10 +6588,11 @@ class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
                             fit: BoxFit.contain,
                             width: box.maxWidth,
                             height: box.maxHeight,
-                            loadingBuilder: (c, child, progress) => progress == null
-                                ? child
-                                : const Center(
-                                    child: CircularProgressIndicator()),
+                            loadingBuilder: (c, child, progress) =>
+                                progress == null
+                                    ? child
+                                    : const Center(
+                                        child: CircularProgressIndicator()),
                             errorBuilder: (c, e, s) => const Center(
                               child: Text('图片加载失败',
                                   style: TextStyle(color: Colors.grey)),
@@ -6403,7 +6622,6 @@ class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
   }
 }
 
-
 /// 「各门店商品描述」弹窗：逐个已勾选门店读一遍该商品的描述，方便对比。
 /// 只读，不改数据；读取失败会把原因写在对应门店下面。
 class _StoreDescriptionsDialog extends StatefulWidget {
@@ -6418,8 +6636,12 @@ class _StoreDescriptionsDialog extends StatefulWidget {
 
   final QueryService queryService;
   final List<
-      ({String storeKey, String storeName, StoreConfig cfg, String? productId})>
-      entries;
+      ({
+        String storeKey,
+        String storeName,
+        StoreConfig cfg,
+        String? productId
+      })> entries;
   final String barcode;
   final String? productUid;
   final String productName;
@@ -6455,8 +6677,9 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
             error: err ?? '商品数据为空',
           );
         }
-        final desc =
-            (product['description'] ?? product['remarks'] ?? '').toString().trim();
+        final desc = (product['description'] ?? product['remarks'] ?? '')
+            .toString()
+            .trim();
         return (
           storeName: e.storeName,
           desc: desc.isEmpty ? '（空）' : desc,
@@ -6469,7 +6692,8 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
     return Future.wait(tasks);
   }
 
-  String _copyText(List<({String storeName, String desc, String? error})> rows) {
+  String _copyText(
+      List<({String storeName, String desc, String? error})> rows) {
     final b = StringBuffer();
     if (widget.productName.isNotEmpty) b.writeln('商品：${widget.productName}');
     b.writeln('条码：${widget.barcode}');
@@ -6487,7 +6711,8 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
       title: const Text('各门店商品描述', style: TextStyle(fontSize: 16)),
       content: SizedBox(
         width: double.maxFinite,
-        child: FutureBuilder<List<({String storeName, String desc, String? error})>>(
+        child: FutureBuilder<
+            List<({String storeName, String desc, String? error})>>(
           future: _future,
           builder: (ctx, snap) {
             if (snap.connectionState != ConnectionState.done) {
@@ -6538,8 +6763,7 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
             await Clipboard.setData(ClipboardData(text: _copyText(rows)));
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('已复制各门店描述'),
-                duration: Duration(seconds: 1)));
+                content: Text('已复制各门店描述'), duration: Duration(seconds: 1)));
           },
           child: const Text('复制全部'),
         ),
@@ -6556,6 +6780,7 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
     );
   }
 }
+
 /// 子分类前面的小三角（自绘，避免安卓缺字形）
 class _TriPainter extends CustomPainter {
   final Color color;

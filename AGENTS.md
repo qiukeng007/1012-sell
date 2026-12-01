@@ -1,4 +1,4 @@
-﻿# AGENTS.md — pospal_stock_app
+# AGENTS.md — pospal_stock_app
 
 ## 改动范围铁律（最高优先级）
 - 只改用户指定的内容，禁止自作主张扩大范围
@@ -157,3 +157,17 @@ Python `newline=''` 改变了文件读取方式，导致 `\r\n` vs `\n` 不匹�
   - 浏览器 JS：`dec(v)`
   - Dart 侧目前只生成不解析，所以 App 不用解
 - 每个汉字占 9 个字符，**操作员名字要短**（2~3 个字），太长条码会细到扫不出来
+---
+
+## Shorebird（本项目专用，2026-12-01）
+
+- App 名：`银豹查询-销售版`
+- app_id：`1d6f8952-38a2-49e8-9563-7a61786e5c13`
+- 包名：`com.qiukeng.pospalstock.sell`
+- 当前 Release：`1.0.33+66`（仅安卓）
+- 发补丁：`shorebird patch --platforms=android --release-version=1.0.33+66`
+
+### 铁律
+- **不要用主包（银豹查询）的 app_id** `5959617e-...`，两个包必须各用各的。
+- 本目录 `shorebird.yaml` 是本地未提交修改，改动后记得提交。
+- iOS 暂无发布/补丁流程（现有 CI 工作流属于 1012 仓库的主包）。

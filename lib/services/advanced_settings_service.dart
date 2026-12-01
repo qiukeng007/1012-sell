@@ -3,15 +3,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 高级设置：控制查询首页可用的「修改」入口是否放开。
 ///
-/// 入口：配置页底部「高级设置」按钮 → 验证密码（与启动验证同一来源：
-/// 补货服务器 PIC/password.txt；连不上服务器时用默认密码）。
-/// 默认全部开启；远程改了 password.txt，这里的验证密码自动跟着变。
+/// 出售版固定使用本地默认密码，不连接补货服务器；原版仍可读取远程密码。
+/// 默认全部开启。
 class AdvancedSettingsService extends ChangeNotifier {
   AdvancedSettingsService._();
   static final AdvancedSettingsService instance = AdvancedSettingsService._();
 
-  /// 连不上补货服务器时的默认密码（与启动验证一致）
-  static const String fallbackPassword = '21771737';
+  /// 出售版高级设置本地默认密码
+  static const String fallbackPassword = '55667788';
 
   static const _keyProductName = 'adv_allow_product_name';
   static const _keySupplier = 'adv_allow_supplier';

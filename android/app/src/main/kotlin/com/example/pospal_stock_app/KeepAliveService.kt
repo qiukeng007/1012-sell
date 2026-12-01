@@ -23,6 +23,7 @@ class KeepAliveService : Service() {
         private var running = false
 
         fun start(context: Context) {
+            if (!SaleBuildFlags.KEEP_ALIVE_ENABLED) return
             if (running) return
             val intent = Intent(context, KeepAliveService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -1,7 +1,7 @@
 name: pospal_stock_app
 description: 银豹多店库存查询 - Android App
 publish_to: 'none'
-version: 1.0.24+57
+version: 1.0.33+66
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -20,6 +20,8 @@ dependencies:
   shared_preferences: ^2.2.0
   # 加密存储（密码）
   flutter_secure_storage: ^9.0.0
+  # 出售版注册码：Ed25519 公钥验签
+  cryptography: ^2.7.0
   # 条码扫描
   mobile_scanner: ^7.0.0
   # 图片选择（补货拍照）

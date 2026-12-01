@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'utils/constants.dart';
 import 'pages/home_page.dart';
+import 'pages/activation_gate.dart';
 
 /// App 配置 + 主题
 class PospalStockApp extends StatelessWidget {
@@ -56,7 +57,7 @@ class PospalStockApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const HomePage(),
+      home: const ActivationGate(child: HomePage()),
     );
   }
 }

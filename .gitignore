@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/key.properties
+/android/app/*.jks
+/android/app/*.keystore
+
+# 出售版注册码签名私钥，绝不能提交或随 APK 发布
+_tools/license_private_key.pem

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 /// 应用常量
 class AppConstants {
-  static const String appName = '银豹查询';
+  static const String appName = '库存查询';
   static const String defaultBaseUrl = 'https://beta28.pospal.cn';
   static const int maxStores = 10;
   static const int defaultStoreCount = 1;

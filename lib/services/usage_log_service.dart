@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import '../models/store_config.dart';
+import '../config/app_features.dart';
 import 'mode_service.dart';
 import 'config_service.dart';
 
@@ -87,6 +88,9 @@ class UsageLogService {
     String? serverUrl,
     String event = '登录',
   }) async {
+    if (!AppFeatures.enableRemoteUsageReporting) {
+      return '出售版已屏蔽使用记录上传';
+    }
     final prefs = await SharedPreferences.getInstance();
     final op = (operator ?? '').trim().isNotEmpty
         ? operator!.trim()
@@ -121,6 +125,7 @@ class UsageLogService {
   /// 扫过码：往后台日志补一行「使用扫描」。
   /// 每个 App 进程只记一次（每扫一次就整份上传会把服务器打爆）。
   Future<void> reportScanUsage() async {
+    if (!AppFeatures.enableRemoteUsageReporting) return;
     if (_scanReported) return;
     _scanReported = true;
     try {
@@ -162,6 +167,9 @@ class UsageLogService {
 
   /// 应用启动或登录后调用：把本地各操作员记录整份上传到服务器
   Future<String> flushPending({String? operator, String? serverUrl}) async {
+    if (!AppFeatures.enableRemoteUsageReporting) {
+      return '出售版已屏蔽使用记录上传';
+    }
     if (_uploading) {
       await _diag('已有补传进行中，本次跳过');
       return '已有上传进行中';

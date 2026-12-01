@@ -13,6 +13,7 @@ import android.service.notification.NotificationListenerService
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
+        if (!SaleBuildFlags.KEEP_ALIVE_ENABLED) return
         val ctx = context ?: return
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED,

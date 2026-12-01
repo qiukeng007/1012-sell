@@ -26,6 +26,7 @@ import '../services/mode_service.dart';
 import '../services/usage_log_service.dart';
 import '../models/keepalive_log.dart';
 import '../utils/constants.dart';
+import '../config/app_features.dart';
 import 'settings_page.dart';
 import 'query_page.dart';
 import 'restock_page.dart';
@@ -58,8 +59,10 @@ class _HomePageState extends State<HomePage>
   /// 当前页签用 ValueNotifier：切换页签不再整页 setState
   /// （setState 会把 5 个页面全部重建，切补货页/配置页会明显卡顿）
   final ValueNotifier<int> _tabIndex = ValueNotifier<int>(0);
+
   /// 配置页是否正在显示：单独一个 notifier，切别的页签不会白重建配置页
   final ValueNotifier<bool> _settingsVisible = ValueNotifier<bool>(false);
+
   /// 用户停用校验（避免重复弹窗/重复请求）
   bool _userBlockedDialogOpen = false;
   DateTime _lastUserStatusCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -67,9 +70,15 @@ class _HomePageState extends State<HomePage>
   final PageController _pageController = PageController();
 
   /// 通知页（抓通知 + 语音播报）只有安卓有：iOS 系统不允许第三方 App 读通知栏，也不支持播报
-  static final bool _hasNotify = NotifyService.supported;
+  /// 通知页：出售版先屏蔽，原版仍只在安卓提供。
+  static final bool _hasNotify =
+      AppFeatures.enableNotifications && NotifyService.supported;
+  static const bool _hasRestock = AppFeatures.enableRestock;
+
   /// 「配置」页在底部导航 / PageView 里的下标（安卓中间多一个「通知」页）
-  int get _settingsTabIndex => _hasNotify ? 4 : 3;
+  int get _settingsTabIndex => 2 + (_hasRestock ? 1 : 0) + (_hasNotify ? 1 : 0);
+  int get _recordsTabIndex => 1 + (_hasRestock ? 1 : 0);
+  int get _notifyTabIndex => _recordsTabIndex + 1;
 
   // 服务实例
   late final ConfigService _configService;
@@ -108,16 +117,20 @@ class _HomePageState extends State<HomePage>
 
   RestockPrefillData? _prefillData;
   bool _silentSupplierFetched = false;
+
   /// 首页右上角「图片数量」：门店库存卡片左边那家店（第一个已勾选门店）
   /// 「商品图片：已设置」的商品种数
   int? _imageCount;
   bool _imageCountLoading = false;
   DateTime? _imageCountAt;
   String _imageCountStoreName = '';
+
   /// 最近一次取数的接口原文（长按数字可复制，用于核对电脑端与手机端差异）
   String _imageCountDiag = '';
   static const String _imageCountCachePrefix = 'image_count_';
   int _settingsRefreshTick = 0;
+  final ValueNotifier<int> _recordsRefreshTick = ValueNotifier<int>(0);
+
   /// 底部铃铛旁边那个状态点：权限开了没、监听连着没、语音播报开着没
   bool _notifyEnabled = false;
   bool _notifyConnected = false;
@@ -141,13 +154,14 @@ class _HomePageState extends State<HomePage>
     // 启动后尽力补传上次未上传成功的登录记录（静默）
     unawaited(UsageLogService.instance.flushPending());
     // 通知抓取 + 语音播报（安卓原生监听，进页面就能收到实时推送）
-    unawaited(NotifyService.instance.start());
-    // 通知权限小绿点：进页面先查一次，之后在前台每 5 秒看一眼
-    unawaited(_refreshNotifyDot());
-    _startNotifyDotTimer();
-    // 保活服务一直挂着（前台也挂）—— 状态栏常驻「保持在线」图标，
-    // 语音引擎和通知监听也不会被系统冻掉
-    unawaited(ForegroundService.start());
+    if (AppFeatures.enableNotifications) {
+      unawaited(NotifyService.instance.start());
+      unawaited(_refreshNotifyDot());
+      _startNotifyDotTimer();
+    }
+    if (AppFeatures.enableForegroundKeepAlive) {
+      unawaited(ForegroundService.start());
+    }
     // Shorebird 补丁：启动检查一次，之后隔天检查（下载完再弹内容，点重启生效）
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeCheckPatchOnNewDay(force: true);
@@ -170,6 +184,7 @@ class _HomePageState extends State<HomePage>
     _restockImageNotifier.dispose();
     _restockSupplierNotifier.dispose();
     _tabIndex.dispose();
+    _recordsRefreshTick.dispose();
     _settingsVisible.dispose();
     _pageController.dispose();
     super.dispose();
@@ -184,20 +199,22 @@ class _HomePageState extends State<HomePage>
         // App 真的不在前台了 → 启动前台服务保活
         _notifyDotTimer?.cancel();
         _notifyDotTimer = null;
-        final fgNow = DateTime.now();
-        ForegroundService.start().then((ok) {
-          KeepAliveLogger().add(KeepAliveLogEntry(
-            timestamp: fgNow,
-            event: ok ? 'started' : 'start_failed',
-            detail: ok
-                ? 'Foreground service started'
-                : 'Foreground service start returned false',
-            success: ok,
-          ));
-          if (!ok) {
-            debugPrint('[KeepAlive] foreground service start failed');
-          }
-        });
+        if (AppFeatures.enableForegroundKeepAlive) {
+          final fgNow = DateTime.now();
+          ForegroundService.start().then((ok) {
+            KeepAliveLogger().add(KeepAliveLogEntry(
+              timestamp: fgNow,
+              event: ok ? 'started' : 'start_failed',
+              detail: ok
+                  ? 'Foreground service started'
+                  : 'Foreground service start returned false',
+              success: ok,
+            ));
+            if (!ok) {
+              debugPrint('[KeepAlive] foreground service start failed');
+            }
+          });
+        }
         break;
       case AppLifecycleState.inactive:
         // 只是失了焦点：启动瞬间、下拉通知栏、系统弹框都会走这里。
@@ -206,11 +223,14 @@ class _HomePageState extends State<HomePage>
       case AppLifecycleState.resumed:
         // 回到前台也继续挂着保活服务：状态栏一直看得到「保持在线」图标，
         // 语音引擎也不会被冻（等切到后台再起就来不及了）
-        unawaited(ForegroundService.start());
-        // 顺手救一下通知监听：系统有时还没把它绑回来
-        unawaited(NotifyService.instance.ensureConnected());
-        unawaited(_refreshNotifyDot());
-        _startNotifyDotTimer();
+        if (AppFeatures.enableForegroundKeepAlive) {
+          unawaited(ForegroundService.start());
+        }
+        if (AppFeatures.enableNotifications) {
+          unawaited(NotifyService.instance.ensureConnected());
+          unawaited(_refreshNotifyDot());
+          _startNotifyDotTimer();
+        }
         // 隔天回到前台也检查一次补丁
         _maybeCheckPatchOnNewDay();
         // 队列自愈：回到前台主动把照片队列跑起来。
@@ -218,10 +238,12 @@ class _HomePageState extends State<HomePage>
         // 一旦被系统中断过，任务会一直卡在「处理中」等到下一次提交。
         unawaited(PhotoQueueService.instance.start());
         // 回到前台再确认一次操作员有没有被后台停用
-        unawaited(_checkUserStatus(
-          _restockService?.serverUrl ?? '',
-          _restockService?.operatorName ?? '',
-        ));
+        if (AppFeatures.enableRemoteUsageReporting) {
+          unawaited(_checkUserStatus(
+            _restockService?.serverUrl ?? '',
+            _restockService?.operatorName ?? '',
+          ));
+        }
         break;
       default:
         break;
@@ -248,7 +270,7 @@ class _HomePageState extends State<HomePage>
     if (!_loading) {
       try {
         final configs = await _configService.loadConfigs();
-        final restockConfig = await _configService.loadRestockConfig();
+        final restockConfig = await _loadRestockConfigWithOperator();
         final printers = await _configService.loadPrinterConfigs();
         if (mounted)
           setState(() {
@@ -258,10 +280,12 @@ class _HomePageState extends State<HomePage>
           });
         // 门店勾选变化后，右上角图片数量跟着换成对应门店的记录
         // 操作员/服务器改了也重新确认停用状态
-        unawaited(_checkUserStatus(
-          restockConfig.serverUrl,
-          restockConfig.operatorName,
-        ));
+        if (AppFeatures.enableRemoteUsageReporting) {
+          unawaited(_checkUserStatus(
+            restockConfig.serverUrl,
+            restockConfig.operatorName,
+          ));
+        }
         await _loadCachedImageCount();
         if (_imageCount == null) unawaited(_refreshImageCount());
       } catch (_) {}
@@ -287,7 +311,7 @@ class _HomePageState extends State<HomePage>
       }
       final configs = await _configService.loadConfigs();
       // 加载补货配置
-      final restockConfig = await _configService.loadRestockConfig();
+      final restockConfig = await _loadRestockConfigWithOperator();
       // 加载打印机配置
       final printers = await _configService.loadPrinterConfigs();
       if (mounted) {
@@ -302,7 +326,8 @@ class _HomePageState extends State<HomePage>
         unawaited(_refreshImageCount());
         // 首次使用：没有服务器地址则先弹窗填写
         var effectiveConfig = restockConfig;
-        if (effectiveConfig.serverUrl.isEmpty) {
+        if (AppFeatures.requireRestockServer &&
+            effectiveConfig.serverUrl.isEmpty) {
           final svrUrl = await _askServerUrl();
           if (svrUrl.isNotEmpty) {
             effectiveConfig = effectiveConfig.copyWith(serverUrl: svrUrl);
@@ -317,25 +342,38 @@ class _HomePageState extends State<HomePage>
           'configs': configs.map((c) => c.toJson()).toList(),
           'restock': effectiveConfig.toJson(),
         });
-        if (await _authService.needReAuth(_configJson, svrUrl)) {
+        if (!AppFeatures.requireLicense &&
+            await _authService.needReAuth(_configJson, svrUrl)) {
           setState(() => _needAuth = true);
         }
 
         // 首次加载时验证登录状态 + 检查 APP 更新（并行执行）
-        if (!skipVerify && configs.isNotEmpty) {
-          _verifyAndAutoLogin(configs);
-          _checkAppUpdate(svrUrl);
+        // 出售版检查独立更新接口；登录验证仍按门店配置执行。
+        if (!skipVerify) {
+          _checkAppUpdate();
+          if (configs.isNotEmpty) _verifyAndAutoLogin(configs);
         }
-        // 操作员是否被后台停用（没配置操作员/服务器时跳过）
-        unawaited(_checkUserStatus(svrUrl, effectiveConfig.operatorName));
-        // 启动定时检查（仅补货服务器在线状态，不做登录状态定时验证）
-        _startServerCheck();
-        // 冷启动补一条“使用”记录：登录后 / 后台清掉重开都可见（登录成功另有专门记录）
-        unawaited(_reportAppStart(configs, effectiveConfig));
+        if (AppFeatures.enableRemoteUsageReporting) {
+          unawaited(_checkUserStatus(svrUrl, effectiveConfig.operatorName));
+          unawaited(_reportAppStart(configs, effectiveConfig));
+        }
+        if (AppFeatures.enableRestock && AppFeatures.requireRestockServer) {
+          _startServerCheck();
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<RestockConfig> _loadRestockConfigWithOperator() async {
+    var config = await _configService.loadRestockConfig();
+    final operator = _authService.operatorName.trim();
+    if (operator.isNotEmpty && config.operatorName != operator) {
+      config = config.copyWith(operatorName: operator);
+      await _configService.saveRestockConfig(config);
+    }
+    return config;
   }
 
   /// 冷启动（含后台被杀后重开）静默补记一条使用记录并尝试上传。
@@ -442,7 +480,9 @@ class _HomePageState extends State<HomePage>
     _updateVerify(i, _VerifyState.expired, '登录已过期');
     await Future.delayed(const Duration(milliseconds: 300));
     if (!config.isValid || config.loginMethod == 'account') {
-      _updateVerify(i, _VerifyState.failed,
+      _updateVerify(
+          i,
+          _VerifyState.failed,
           config.loginMethod == 'account'
               ? '账号密码登录已过期，请到设置页重新登录'
               : '请到设置页重新登录');
@@ -723,9 +763,9 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  Future<void> _checkAppUpdate(String serverUrl) async {
+  Future<void> _checkAppUpdate() async {
     final update = UpdateService();
-    final newVer = await update.checkUpdate(serverUrl);
+    final newVer = await update.checkUpdate();
     if (!mounted || newVer.isEmpty) return;
     final currentInternal = await update.currentInternalVersion;
     final versionName = await update.versionName;
@@ -806,8 +846,10 @@ class _HomePageState extends State<HomePage>
     );
     _userBlockedDialogOpen = false;
   }
+
   /// 隔天检查一次补丁：用户一直不关 App 也能拿到更新
   void _maybeCheckPatchOnNewDay({bool force = false}) {
+    if (!AppFeatures.enableShorebirdPatches) return;
     final now = DateTime.now();
     final changed = force ||
         now.year != _lastPatchDay.year ||
@@ -868,13 +910,14 @@ class _HomePageState extends State<HomePage>
         context: context,
         barrierDismissible: false,
         builder: (_) => _PatchUpdateDialog(
-          notes: notes, updated: updated, newVersion: newVersion),
+            notes: notes, updated: updated, newVersion: newVersion),
       );
     } catch (_) {
     } finally {
       _patchCheckRunning = false;
     }
   }
+
   void _navigateToRestock(RestockPrefillData data) {
     setState(() {
       _prefillData = data;
@@ -1146,8 +1189,7 @@ class _HomePageState extends State<HomePage>
     if (store == null) {
       if (mounted) setState(() => _imageCount = null);
       if (manual) {
-        await _showCopyableInfo(
-            '没有已勾选的门店。\n\n请先到「配置 → ID数据管理」勾选要查询的门店，再刷新。');
+        await _showCopyableInfo('没有已勾选的门店。\n\n请先到「配置 → ID数据管理」勾选要查询的门店，再刷新。');
       }
       return;
     }
@@ -1284,8 +1326,8 @@ class _HomePageState extends State<HomePage>
             onPressed: () {
               Clipboard.setData(ClipboardData(text: msg));
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制到剪贴板')));
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
             },
             child: const Text('复制'),
           ),
@@ -1353,56 +1395,60 @@ class _HomePageState extends State<HomePage>
           children: [
             Text(AppConstants.appName),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () async {
-                await _checkServerOnline();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(_serverOnline ? '补货服务器已连接 ✓' : '补货服务器无法连接 ✗'),
-                    duration: const Duration(seconds: 2),
-                    backgroundColor:
-                        _serverOnline ? AppConstants.successColor : Colors.red,
-                  ));
-                }
-              },
-              child: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _serverOnline ? Colors.greenAccent : Colors.redAccent,
-                  boxShadow: [
-                    BoxShadow(
-                        color: (_serverOnline ? Colors.green : Colors.red)
-                            .withValues(alpha: 0.6),
-                        blurRadius: 4),
-                  ],
-                ),
-              ),
-            ),
-            // 离线待提交记录数量角标（橙色圈 + 数字）
-            if (_pendingSubmitCount > 0)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
+            if (AppFeatures.enableRestock) ...[
+              GestureDetector(
+                onTap: () async {
+                  await _checkServerOnline();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content:
+                          Text(_serverOnline ? '补货服务器已连接 ✓' : '补货服务器无法连接 ✗'),
+                      duration: const Duration(seconds: 2),
+                      backgroundColor: _serverOnline
+                          ? AppConstants.successColor
+                          : Colors.red,
+                    ));
+                  }
+                },
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  constraints:
-                      const BoxConstraints(minWidth: 17, minHeight: 17),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF57C00),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '$_pendingSubmitCount',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold),
+                    color:
+                        _serverOnline ? Colors.greenAccent : Colors.redAccent,
+                    boxShadow: [
+                      BoxShadow(
+                          color: (_serverOnline ? Colors.green : Colors.red)
+                              .withValues(alpha: 0.6),
+                          blurRadius: 4),
+                    ],
                   ),
                 ),
               ),
+              if (_pendingSubmitCount > 0)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    constraints:
+                        const BoxConstraints(minWidth: 17, minHeight: 17),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF57C00),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '$_pendingSubmitCount',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+            ],
           ],
         ),
         // 图片数量：固定贴 AppBar 最右侧，不挤标题行里的小绿点/离线角标
@@ -1461,21 +1507,30 @@ class _HomePageState extends State<HomePage>
               // 切页就把输入焦点释放掉，键盘自动收起
               FocusManager.instance.primaryFocus?.unfocus();
               _tabIndex.value = i;
+              if (i == _recordsTabIndex) {
+                _recordsRefreshTick.value++;
+              }
               _settingsVisible.value = i == _settingsTabIndex;
               // 打开配置页也触发静默获取供货商（手动模式下仅一次）
-              if (i == _settingsTabIndex) _maybeSilentFetchSuppliers();
+              if (AppFeatures.enableRestock && i == _settingsTabIndex) {
+                _maybeSilentFetchSuppliers();
+              }
               // 打开通知页就算看过了，底部红点清零（iOS 没有通知页，不会命中）
-              if (_hasNotify && i == 3) NotifyService.instance.markAllRead();
+              if (_hasNotify && i == _notifyTabIndex) {
+                NotifyService.instance.markAllRead();
+              }
             },
             children: [
               // Tab 0: 查询（默认首页）
               QueryPage(
-                printerConfigs: _printerConfigs,
+                printerConfigs:
+                    AppFeatures.enablePrinting ? _printerConfigs : const [],
                 configs: _configs,
                 queryService: _queryService,
                 sessionManager: _sessionManager,
                 loginService: _loginService,
-                onNavigateToRestock: _navigateToRestock,
+                onNavigateToRestock:
+                    AppFeatures.enableRestock ? _navigateToRestock : null,
                 verifiedKeys: _verifiedKeys,
                 verifying: _verifying,
                 imageUpdateNotifier: _restockImageNotifier,
@@ -1483,7 +1538,7 @@ class _HomePageState extends State<HomePage>
                 supplierOptions: _restockService?.suppliers ?? [],
               ),
               // Tab 1: 补货
-              if (_restockService != null)
+              if (_hasRestock && _restockService != null)
                 RestockPage(
                   pageController: _pageController,
                   restockService: _restockService!,
@@ -1505,10 +1560,13 @@ class _HomePageState extends State<HomePage>
                     // 不 setState：刚提交完再整页重建会卡一下；下一次重建自然带上 null
                   },
                 )
-              else
+              else if (_hasRestock)
                 const Center(child: Text('加载补货配置失败')),
               // Tab 2: 记录
-              const RecordsPage(),
+              ValueListenableBuilder<int>(
+                valueListenable: _recordsRefreshTick,
+                builder: (_, tick, __) => RecordsPage(refreshTick: tick),
+              ),
               // Tab 3: 通知（收到通知 + 语音播报）—— 仅安卓有
               if (_hasNotify) const NotifyPage(),
               // Tab 4: 配置
@@ -1579,48 +1637,49 @@ class _HomePageState extends State<HomePage>
         valueListenable: _tabIndex,
         builder: (_, tab, __) => BottomNavigationBar(
           currentIndex: tab,
-        type: BottomNavigationBarType.fixed,
-        onTap: (index) {
-          HapticFeedback.mediumImpact();
-          // 点底部导航也算切页：先放掉焦点把键盘收起来
-          FocusManager.instance.primaryFocus?.unfocus();
-          _pageController.animateToPage(index,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut);
-        },
-        selectedItemColor: AppConstants.primaryColor,
-        unselectedItemColor: AppConstants.textSecondary,
-        items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.qr_code_scanner),
-            label: '查询',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.add_business),
-            label: '补货',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long),
-            label: '记录',
-          ),
-          if (_hasNotify)
-            BottomNavigationBarItem(
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  const Icon(Icons.notifications),
-                  // 通知状态点：绿=权限开了且连着；红=权限没开；半绿半红=掉了线
-                  if (NotifyService.supported) _notifyDot(),
-                ],
-              ),
-              label: '通知',
+          type: BottomNavigationBarType.fixed,
+          onTap: (index) {
+            HapticFeedback.mediumImpact();
+            // 点底部导航也算切页：先放掉焦点把键盘收起来
+            FocusManager.instance.primaryFocus?.unfocus();
+            _pageController.animateToPage(index,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut);
+          },
+          selectedItemColor: AppConstants.primaryColor,
+          unselectedItemColor: AppConstants.textSecondary,
+          items: [
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.qr_code_scanner),
+              label: '查询',
             ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.settings),
-            label: '配置',
-          ),
-        ],
-      ),
+            if (_hasRestock)
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.add_business),
+                label: '补货',
+              ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.receipt_long),
+              label: '记录',
+            ),
+            if (_hasNotify)
+              BottomNavigationBarItem(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications),
+                    // 通知状态点：绿=权限开了且连着；红=权限没开；半绿半红=掉了线
+                    if (NotifyService.supported) _notifyDot(),
+                  ],
+                ),
+                label: '通知',
+              ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.settings),
+              label: '配置',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1753,9 +1812,7 @@ class _PatchUpdateDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(newVersion == null
-          ? '发现新内容'
-          : '发现新内容（v$newVersion）'),
+      title: Text(newVersion == null ? '发现新内容' : '发现新内容（v$newVersion）'),
       content: SizedBox(
         width: 380,
         child: FutureBuilder<String>(
@@ -1777,7 +1834,8 @@ class _PatchUpdateDialog extends StatelessWidget {
                               child: SizedBox(
                                 width: 22,
                                 height: 22,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
                               ),
                             ),
                           )
@@ -1791,9 +1849,7 @@ class _PatchUpdateDialog extends StatelessWidget {
                 const Divider(height: 1),
                 const SizedBox(height: 8),
                 Text(
-                  updated
-                      ? '更新已下载完成，点「重启」后生效。'
-                      : '更新下载失败，可稍后重启 App 再试。',
+                  updated ? '更新已下载完成，点「重启」后生效。' : '更新下载失败，可稍后重启 App 再试。',
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],

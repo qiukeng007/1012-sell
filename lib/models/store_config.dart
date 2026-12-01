@@ -1,6 +1,5 @@
 /// 全局补货配置
 class RestockConfig {
-
   /// 补货服务器地址（如 http://192.168.1.100）
   final String serverUrl;
 
@@ -75,8 +74,7 @@ class RestockConfig {
   /// 供货商列表为手动模式：未自动获取过（非只读）且原始顺序无序
   bool get suppliersManualMode => !suppliersReadonly && !suppliersSorted;
 
-  bool get isValid =>
-      serverUrl.isNotEmpty && operatorName.isNotEmpty;
+  bool get isValid => serverUrl.isNotEmpty && operatorName.isNotEmpty;
 }
 
 /// 门店配置模型
@@ -103,7 +101,7 @@ class StoreConfig {
     this.password = '',
     this.baseUrl = 'https://beta28.pospal.cn',
     this.storeId = '',
-    this.loginMethod = 'job',
+    this.loginMethod = 'account',
     this.enabled = true,
   });
 
@@ -146,7 +144,7 @@ class StoreConfig {
         cashierJobNumber: json['cashierJobNumber'] as String? ?? '',
         baseUrl: json['baseUrl'] as String? ?? 'https://beta28.pospal.cn',
         storeId: json['storeId'] as String? ?? '',
-        loginMethod: json['loginMethod'] as String? ?? 'job',
+        loginMethod: json['loginMethod'] as String? ?? 'account',
         enabled: json['enabled'] as bool? ?? true,
       );
 
@@ -156,10 +154,10 @@ class StoreConfig {
   String get storeKey {
     if (storeId.isNotEmpty) return '$baseUrl|$account|$storeId';
     // 账号密码登录没有工号：用固定后缀 regular 区分会话
-    final suffix =
-        loginMethod == 'account' ? 'regular' : cashierJobNumber;
+    final suffix = loginMethod == 'account' ? 'regular' : cashierJobNumber;
     return '$baseUrl|$account|$suffix';
   }
+
   bool get isValid {
     if (name.isEmpty || account.isEmpty || password.isEmpty) return false;
     // 工号登录必须填工号；账号密码登录不需要工号
