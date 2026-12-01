@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_features.dart';
 import '../services/auth_service.dart';
 import '../services/license_service.dart';
+import '../services/device_status_service.dart';
 import '../services/usage_log_service.dart';
 import '../utils/constants.dart';
 
@@ -30,6 +31,10 @@ class _ActivationGateState extends State<ActivationGate> {
   bool _activated = false;
   String _machineCode = '';
   String _error = '';
+  bool _blocked = false;
+  String _blockedReason = '';
+  bool _trialActive = false;
+  int _trialDaysLeft = 0;
 
   @override
   void initState() {
@@ -51,18 +56,53 @@ class _ActivationGateState extends State<ActivationGate> {
     }
     final active = await LicenseService.instance.isActivated();
     final prefs = await SharedPreferences.getInstance();
+
+    // 首次启动起 3 天试用
+    const trialMs = 3 * 24 * 60 * 60 * 1000;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final trialStart = prefs.getInt('sale_trial_start') ?? 0;
+    var trialActive = false;
+    var trialLeft = 0;
+    if (trialStart == 0) {
+      await prefs.setInt('sale_trial_start', nowMs);
+      trialActive = true;
+      trialLeft = 3;
+    } else {
+      final left = trialMs - (nowMs - trialStart);
+      trialActive = left > 0;
+      trialLeft = trialActive ? (left / (24 * 60 * 60 * 1000)).ceil() : 0;
+    }
+
     final operator = AuthService(prefs).operatorName.trim();
+
+    // 机器码 + 后台停用检查
+    var machineCode = '';
+    var blocked = false;
+    var blockedReason = '';
+    try {
+      machineCode = await LicenseService.instance.getMachineCode();
+      final st = await DeviceStatusService.check(machineCode);
+      blocked = !st.enabled;
+      blockedReason = st.reason;
+    } catch (_) {}
+
     if (!mounted) return;
     setState(() {
       _licenseValid = active;
       _operatorReady = operator.isNotEmpty;
       _operatorCtrl.text = operator;
+      _machineCode = machineCode;
+      _blocked = blocked;
+      _blockedReason = blockedReason;
+      _trialActive = trialActive && !active;
+      _trialDaysLeft = trialLeft;
       _activated = active && operator.isNotEmpty;
       _checking = false;
     });
-    if (!active && operator.isNotEmpty) unawaited(_loadMachineCode());
+    if (machineCode.isEmpty && !active && operator.isNotEmpty) {
+      unawaited(_loadMachineCode());
+    }
   }
-
   Future<void> _loadMachineCode() async {
     try {
       final code = await LicenseService.instance.getMachineCode();
@@ -234,8 +274,51 @@ class _ActivationGateState extends State<ActivationGate> {
     );
   }
 
+  Widget _buildBlocked() {
+    return Scaffold(
+      backgroundColor: AppConstants.primaryColor,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.block, color: Colors.white, size: 48),
+                const SizedBox(height: 12),
+                const Text('本机已被停用',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                SelectableText(
+                  _blockedReason.isEmpty ? '请联系销售方开通' : _blockedReason,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(_machineCode,
+                    style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                        fontFamily: 'monospace')),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => SystemNavigator.pop(),
+                  child: const Text('退出'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_blocked) return _buildBlocked();
     if (_activated) return widget.child;
     if (_checking) {
       return const Scaffold(
@@ -386,6 +469,33 @@ class _ActivationGateState extends State<ActivationGate> {
                           label: Text(_activating ? '正在验证…' : '验证并激活'),
                         ),
                       ),
+                      if (_trialActive) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppConstants.primaryColor
+                                .withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '试用期剩余 $_trialDaysLeft 天，到期后必须注册才能继续使用。',
+                            style:
+                                const TextStyle(fontSize: 12, height: 1.5),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                setState(() => _activated = true),
+                            icon: const Icon(Icons.timer_outlined, size: 18),
+                            label: Text('先试用（剩 $_trialDaysLeft 天）'),
+                          ),
+                        ),
+                      ],
                       if (_machineCode.isEmpty) ...[
                         const SizedBox(height: 8),
                         TextButton.icon(
