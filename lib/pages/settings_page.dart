@@ -551,7 +551,10 @@ class _SettingsPageState extends State<SettingsPage>
     );
     if (!mounted) return;
     final cfg = _configs[index];
-    final valid = ok == true &&
+    // 网页登录页已报成功时，以「确实拿到 Cookie」为准。
+    // 之前会再做一次页面校验，部分门店 Product/Manage 结构不同会被误判成未登录。
+    final ck = await widget.sessionManager.getCookie(storeKey);
+    final valid = (ok == true && (ck ?? '').isNotEmpty) ||
         await widget.sessionManager.isCookieValid(storeKey, baseUrl);
     setState(() {
       _loginProgresses.remove(storeKey);
