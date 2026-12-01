@@ -164,8 +164,10 @@ Python `newline=''` 改变了文件读取方式，导致 `\r\n` vs `\n` 不匹�
 - App 名：`银豹查询-销售版`
 - app_id：`1d6f8952-38a2-49e8-9563-7a61786e5c13`
 - 包名：`com.qiukeng.pospalstock.sell`
-- 当前 Release：`1.0.33+66`（仅安卓）
-- 发补丁：`shorebird patch --platforms=android --release-version=1.0.33+66`
+- 当前 Release：`1.0.34+67`（安卓 + iOS）
+- **iOS 构建仓库：https://github.com/qiukeng007/1012-sell （main 分支）**，workflow `ios-shorebird.yml`；**不要把销售版代码推到 1012 仓库**
+- 发补丁（安卓，本机）：`shorebird patch --platforms=android --release-version=1.0.34+67`
+- 发补丁（iOS）：在 1012-sell 仓库跑 workflow，mode=patch、release_version=1.0.34+67、platforms=ios
 
 ### 铁律
 - **不要用主包（银豹查询）的 app_id** `5959617e-...`，两个包必须各用各的。
