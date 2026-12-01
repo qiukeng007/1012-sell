@@ -182,3 +182,7 @@ Python `newline=''` 改变了文件读取方式，导致 `\r\n` vs `\n` 不匹�
   - `*|0` → 未列出的默认停用（白名单）
   - 机器码就是激活页显示的那串（带/不带 `-` 都行）
 - 停用检查在启动时进行；网络失败不锁人
+### 界面/资源约定（2026-12-01）
+- 销售版图标源文件：`D:\APP_DEMO\图片\sell2.png`，用 `_tools/apply_app_icon.py` 生成 Android mipmap + iOS AppIcon
+- 更新说明只读销售版专用文件：`PIC/sell_patch_notes.txt`（根目录），**不要**再回退主包的 patch_notes.txt
+- 门店登录只保留「员工工号登录」（HTTP 直连），已移除网页账号密码登录（会话容易过期）

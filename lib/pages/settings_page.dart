@@ -464,9 +464,14 @@ class _SettingsPageState extends State<SettingsPage>
       );
       return;
     }
-    // 账号密码登录：与总店一致，打开网页登录页自动填充账号+密码
-    if (config.loginMethod == 'account') {
-      await _loginStoreByWebview(index);
+    // 销售版：不再使用网页登录（会话容易过期），统一走员工工号 HTTP 登录
+    if (config.cashierJobNumber.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('请先在门店里填写「员工工号」，再点登录'),
+          backgroundColor: AppConstants.warningColor,
+        ),
+      );
       return;
     }
 

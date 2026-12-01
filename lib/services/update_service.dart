@@ -28,23 +28,24 @@ class UpdateService {
   static const String fixedServer = AppFeatures.updateBaseUrl;
 
   /// 拉取本次补丁的更新内容（PIC/patch_notes.txt），取不到返回空串
-  /// 销售版说明文件优先读 /sell/PIC/，没有就回退到根目录 PIC/；
-  /// 读到 HTML（404 页）一律当没有，避免把网页源码显示出来。
+  /// 销售版专用更新说明：优先根目录 PIC/sell_patch_notes.txt，
+  /// 再试 /sell/PIC/sell_patch_notes.txt；都不存在就返回空（显示默认文案），
+  /// 绝不使用主包（补货版）的 patch_notes.txt。
   Future<String> fetchPatchNotes() async {
     const rootBase = 'https://wenzi778899.dpdns.org';
     final bases = <String>[
-      fixedServer,
-      if (fixedServer != rootBase) rootBase,
+      rootBase,
+      if (fixedServer != rootBase) fixedServer,
     ];
     for (final base in bases) {
       try {
         final uri = Uri.parse(
-            '$base/PIC/patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+            '$base/PIC/sell_patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}');
         final resp = await http.get(uri).timeout(const Duration(seconds: 6));
         if (resp.statusCode != 200) continue;
         final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
-        final lower = body.toLowerCase();
         if (body.isEmpty) continue;
+        final lower = body.toLowerCase();
         if (lower.startsWith('<!doctype') || lower.contains('<html')) continue;
         return body.replaceFirst('\uFEFF', '').trim();
       } catch (_) {}
