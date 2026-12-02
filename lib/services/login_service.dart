@@ -468,6 +468,7 @@ class LoginService {
         account: store.account,
         employee: store.cashierJobNumber,
         password: store.password,
+        loginMethod: 'job',
       ));
       return LoginSession(cookie: cookie, via: '工号登录');
     } finally {
