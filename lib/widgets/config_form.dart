@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/store_config.dart';
+import '../services/advanced_settings_service.dart';
 import '../utils/constants.dart';
 
 /// 门店配置表单（持久化控制器，不跳光标）
@@ -118,6 +119,7 @@ class _ConfigFormState extends State<ConfigForm> {
   Widget _f(String label, TextEditingController ctrl, String hint, ValueChanged<String> onChanged,
       {bool obscureText = false, TextInputType keyboardType = TextInputType.text}) {
     return TextField(
+      readOnly: AdvancedSettingsService.instance.lockConfig,
       controller: ctrl,
       decoration: InputDecoration(labelText: label, hintText: hint, isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
