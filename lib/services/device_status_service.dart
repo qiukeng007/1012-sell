@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../utils/app_host.dart';
+
 class DeviceStatusResult {
   final bool enabled;
   final String reason;
@@ -14,7 +16,7 @@ class DeviceStatusResult {
 /// *|0 表示未列出的设备默认停用（白名单模式）。
 /// 文件不存在 / 网络失败 → 默认允许，避免误锁。
 class DeviceStatusService {
-  static const String _base = 'https://wenzi778899.dpdns.org';
+  static String get _base => AppHost.base;
 
   static String _norm(String s) =>
       s.replaceAll('-', '').replaceAll(' ', '').trim().toUpperCase();

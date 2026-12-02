@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/app_host.dart';
+
 /// 试用期：以「机器码」为准记录首次使用时间。
 ///
 /// 防卸载重装的思路：
@@ -16,7 +18,7 @@ class TrialService {
 
   static const int trialDays = 3;
   static const String _localKey = 'sale_trial_start';
-  static const String _base = 'https://wenzi778899.dpdns.org';
+  static String get _base => AppHost.base;
 
   static String _norm(String code) =>
       code.replaceAll('-', '').replaceAll(' ', '').trim().toUpperCase();

@@ -2,6 +2,8 @@
 ///
 /// 这里的屏蔽只影响入口和执行，不删除原有源码；后期恢复功能时把对应值
 /// 改回 `true`，并按 AndroidManifest.xml 里的 SALE-DISABLED 注释恢复清单项。
+import '../utils/app_host.dart';
+
 class AppFeatures {
   const AppFeatures._();
 
@@ -25,7 +27,7 @@ class AppFeatures {
   /// {updateBaseUrl}/PIC/app_version_full.txt
   /// {updateBaseUrl}/PIC/app-release.apk
   /// {updateBaseUrl}/PIC/patch_notes.txt
-  static const String updateBaseUrl = 'https://wenzi778899.dpdns.org/sell';
+  static String get updateBaseUrl => '${AppHost.base}/sell';
 
   static const String licensePublicKey =
       'cXK7bl5AuD7363rtUQRzu_KlUxNhcwDzJOAyeexrnPg';

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/app_features.dart';
+import '../utils/app_host.dart';
 
 /// APP 版本更新服务
 class UpdateService {
@@ -25,14 +26,14 @@ class UpdateService {
 
   /// 补丁更新说明固定从这台服务器取，不受前台「补货服务器地址」配置影响
   /// 出售版独立更新目录，不受补货服务器配置影响。
-  static const String fixedServer = AppFeatures.updateBaseUrl;
+  static String get fixedServer => AppFeatures.updateBaseUrl;
 
   /// 拉取本次补丁的更新内容（PIC/patch_notes.txt），取不到返回空串
   /// 销售版专用更新说明：优先根目录 PIC/sell_patch_notes.txt，
   /// 再试 /sell/PIC/sell_patch_notes.txt；都不存在就返回空（显示默认文案），
   /// 绝不使用主包（补货版）的 patch_notes.txt。
   Future<String> fetchPatchNotes() async {
-    const rootBase = 'https://wenzi778899.dpdns.org';
+    final rootBase = AppHost.base;
     final bases = <String>[
       rootBase,
       if (fixedServer != rootBase) fixedServer,

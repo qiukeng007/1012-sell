@@ -369,7 +369,7 @@ class _ServerTxtManagerPageState extends State<ServerTxtManagerPage> {
                     onSubmitted: (_) => _refresh(),
                     decoration: const InputDecoration(
                       labelText: '补货服务器地址',
-                      hintText: '例如 10.0.0.16 或 wenzi778899.dpdns.org',
+                      hintText: '例如 10.0.0.16',
                       isDense: true,
                       prefixIcon: Icon(Icons.dns, size: 18),
                     ),
