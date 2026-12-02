@@ -467,8 +467,10 @@ class _SettingsPageState extends State<SettingsPage>
     // 销售版：不再使用网页登录（会话容易过期），两种方式都走 HTTP 直连：
     // - 员工工号登录：账号:工号 + 工号密码
     // - 账号密码登录：账号 + 登录密码
-    // 两种登录方式统一走「员工工号」接口（账号:工号 + 工号密码），不打开网页
-    const useEmployee = true;
+    // 两种登录方式都走 HTTP（不打开网页）:
+    // - 账号密码登录：账号 + 登录密码
+    // - 员工工号登录：账号 + 工号 + 工号密码
+    final useEmployee = config.loginMethod != 'account';
     if (useEmployee && config.cashierJobNumber.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -487,7 +489,7 @@ class _SettingsPageState extends State<SettingsPage>
     try {
       await widget.loginService.login(
         config,
-        useEmployee: true,
+        useEmployee: useEmployee,
         onProgress: (progress) {
           if (mounted) {
             setState(() {
@@ -961,10 +963,6 @@ class _SettingsPageState extends State<SettingsPage>
     // 懒加载：首次打开配置页只构建屏幕内可见的卡片，
     // 不再一次把条码卡/门店/打印机/日志全建出来（那会让第一次下拉卡住）。
     final sections = <Widget Function()>[
-      () => Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: BarcodeCardsPanel(isVisible: widget.isCurrent),
-          ),
       if (_storeMode) ...[
         () => Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

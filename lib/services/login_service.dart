@@ -380,7 +380,7 @@ class LoginService {
         'password': password,
         'returnUrl': '/Product/Manage',
         'screenSize': '1080*1920',
-        'employeeSignin': useEmployee ? 'true' : 'false',
+        if (useEmployee) 'employeeSignin': 'true',
       };
 
       // 设置请求头
@@ -457,7 +457,8 @@ class LoginService {
       _report(onProgress, '验证登录状态…', 85);
 
       final userId = await _verifyAndCacheUserId(baseUrl, cookie, store.storeKey, httpClient);
-      if (userId == null) {
+      if (useEmployee && userId == null) {
+        // 工号登录必须验证通过；账号登录接口返回成功即可（门店信息查询时再解析）
         throw LoginException('登录验证失败，请重试');
       }
 
