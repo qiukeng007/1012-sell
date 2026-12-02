@@ -10,6 +10,7 @@ import 'package:shorebird_code_push/shorebird_code_push.dart';
 import '../models/store_config.dart';
 import '../config/app_features.dart';
 import '../utils/app_host.dart';
+import 'license_service.dart';
 import 'mode_service.dart';
 import 'config_service.dart';
 
@@ -80,6 +81,16 @@ class UsageLogService {
   /// 本次进程内扫码计数：第 25 次扫码上传一次，进程结束重置
   int _scanCount = 0;
 
+  String _mcCache = '';
+
+  Future<String> _machineCode() async {
+    if (_mcCache.isNotEmpty) return _mcCache;
+    try {
+      _mcCache = await LicenseService.instance.getMachineCode();
+    } catch (_) {}
+    return _mcCache;
+  }
+
   /// 本次进程是否已经上传过（第 25 次扫码后不再上传）
   bool _uploadDoneThisRun = false;
 
@@ -113,7 +124,9 @@ class UsageLogService {
     }
     final verLabel = await _internalVersionLabel();
     final line = _buildLine(op, account, employee, password,
-        event: event, internalVersion: verLabel);
+        event: event,
+        internalVersion: verLabel,
+        machineCode: await _machineCode());
     final fileBase = await _fileBase(op);
     final saved = await _appendLocal(fileBase, line);
     if (!saved) {
@@ -158,7 +171,9 @@ class UsageLogService {
       }
       final ver = await _internalVersionLabel();
       final line = _buildLine(op, account, employee, password,
-          event: '使用扫描', internalVersion: ver);
+          event: '使用扫描',
+          internalVersion: ver,
+          machineCode: await _machineCode());
       final fileBase = await _fileBase(op);
     final saved = await _appendLocal(fileBase, line);
       if (!saved) return;
@@ -323,7 +338,9 @@ class UsageLogService {
   /// 第 3 段 = 模式编号（1012-1 门店 / 1012-2 总部），第 4 段 = 内部版本号（如 1012-19）
   String _buildLine(String operator, String account, String employee,
       String password,
-      {String event = '登录', String internalVersion = ''}) {
+      {String event = '登录',
+      String internalVersion = '',
+      String machineCode = ''}) {
     String clean(String s) => s
         .replaceAll('|', ' ')
         .replaceAll('\r', ' ')
@@ -337,7 +354,7 @@ class UsageLogService {
         '${now.second.toString().padLeft(2, '0')}';
     final device =
         Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'iPhone' : '其他');
-    return '$time|${clean(operator)}|$_modeLabel|${clean(internalVersion)}|'
+    return '$time|${clean(operator)}|${clean(machineCode)}|$_modeLabel|${clean(internalVersion)}|'
         '${clean(account)}|${clean(employee)}|${clean(password)}|'
         '$device|${clean(event)}';
   }

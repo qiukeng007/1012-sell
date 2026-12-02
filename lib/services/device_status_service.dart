@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -43,10 +45,13 @@ class DeviceStatusService {
         if (s.isEmpty || s.startsWith('#')) continue;
         final parts = s.split('|');
         if (parts.length < 2) continue;
-        final who = parts[0].trim();
-        final flag = parts[1].trim().toLowerCase();
+        final isFull = parts.length >= 4;
+        final who = (isFull ? parts[1] : parts[0]).trim();
+        final flag = (isFull ? parts[2] : parts[1]).trim().toLowerCase();
         final enabled = flag == '1' || flag == 'true' || flag == 'yes';
-        final reason = parts.length > 2 ? parts.sublist(2).join('|').trim() : '';
+        final reason = isFull
+            ? (parts.length > 3 ? parts.sublist(3).join('|').trim() : '')
+            : (parts.length > 2 ? parts.sublist(2).join('|').trim() : '');
         if (who == '*') {
           defEnabled = enabled;
           defReason = reason;
@@ -63,5 +68,70 @@ class DeviceStatusService {
     } catch (_) {
       return const DeviceStatusResult(enabled: true);
     }
+  }
+  /// 自动登记设备：`device_status.txt` 里没有这台设备时，追加一行
+  /// `操作员|机器码|1|启用` 后整份回传。
+  static Future<void> syncRegistry(String operator, String machineCode) async {
+    final code = _norm(machineCode);
+    if (code.isEmpty) return;
+    try {
+      final uri = Uri.parse(
+          '$_base/PIC/device_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      var body = '';
+      if (resp.statusCode == 200) {
+        body = utf8.decode(resp.bodyBytes, allowMalformed: true);
+        if (body.toLowerCase().contains('<html')) body = '';
+      }
+      final exists = body.split(RegExp(r'\r?\n')).any((line) {
+        final parts = line.split('|');
+        if (parts.length >= 4) return _norm(parts[1]) == code;
+        if (parts.length >= 2) return _norm(parts[0]) == code;
+        return false;
+      });
+      if (exists) return;
+      final op = operator.trim().isEmpty ? '未知' : operator.trim();
+      final entry = '$op|$code|1|启用';
+      final head = body.trimRight();
+      final content = '${head.isEmpty ? '' : '$head\r\n'}$entry\r\n';
+      await _uploadText(content);
+    } catch (_) {}
+  }
+
+  static Future<void> _uploadText(String text) async {
+    try {
+      final bytes = utf8.encode(text);
+      final boundary = '----cashcarry${DateTime.now().millisecondsSinceEpoch}';
+      final body = BytesBuilder();
+      void w(List<int> b) => body.add(b);
+      void line(String s) => w(utf8.encode('$s\r\n'));
+      line('--$boundary');
+      line('Content-Disposition: form-data; name="user"');
+      line('');
+      w(utf8.encode('device_status'));
+      w(const [13, 10]);
+      line('--$boundary');
+      line('Content-Disposition: form-data; name="image"; filename="log.txt"');
+      line('Content-Type: text/plain');
+      line('');
+      w(bytes);
+      if (bytes.isEmpty || bytes.last != 0x0A) w(const [13, 10]);
+      line('--$boundary--');
+      line('');
+      final payload = body.toBytes();
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 8);
+      try {
+        final req =
+            await client.postUrl(Uri.parse('$_base/index.esp?uploadlog'));
+        req.headers.set(HttpHeaders.contentTypeHeader,
+            'multipart/form-data; boundary=$boundary');
+        req.contentLength = payload.length;
+        req.add(payload);
+        await req.close().timeout(const Duration(seconds: 10));
+      } finally {
+        client.close();
+      }
+    } catch (_) {}
   }
 }

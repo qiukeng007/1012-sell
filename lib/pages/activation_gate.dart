@@ -83,6 +83,11 @@ class _ActivationGateState extends State<ActivationGate> {
       } catch (_) {}
     }
 
+    // 自动把本机登记到 device_status.txt（已存在则不重复）
+    if (!blocked && machineCode.isNotEmpty && operator.isNotEmpty) {
+      unawaited(DeviceStatusService.syncRegistry(operator, machineCode));
+    }
+
     if (!mounted) return;
     setState(() {
       _licenseValid = active;
