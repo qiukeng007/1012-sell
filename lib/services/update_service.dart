@@ -29,8 +29,8 @@ class UpdateService {
   static String get fixedServer => AppFeatures.updateBaseUrl;
 
   /// 拉取本次补丁的更新内容（PIC/patch_notes.txt），取不到返回空串
-  /// 销售版专用更新说明：优先根目录 PIC/sell_patch_notes.txt，
-  /// 再试 /sell/PIC/sell_patch_notes.txt；都不存在就返回空（显示默认文案），
+  /// 销售版专用更新说明：优先根目录 PIC/SELL_patch_notes.txt，
+  /// 再试 /sell/PIC/SELL_patch_notes.txt；都不存在就返回空（显示默认文案），
   /// 绝不使用主包（补货版）的 patch_notes.txt。
   Future<String> fetchPatchNotes() async {
     final rootBase = AppHost.base;
@@ -41,7 +41,7 @@ class UpdateService {
     for (final base in bases) {
       try {
         final uri = Uri.parse(
-            '$base/PIC/sell_patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+            '$base/PIC/SELL_patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}');
         final resp = await http.get(uri).timeout(const Duration(seconds: 6));
         if (resp.statusCode != 200) continue;
         final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
@@ -103,7 +103,7 @@ class UpdateService {
       var remoteText = '';
       var fullSupported = false;
       try {
-        final fullUri = Uri.parse('$url/PIC/app_version_full.txt?t=$ts');
+        final fullUri = Uri.parse('$url/PIC/SELL_app_version_full.txt?t=$ts');
         final fullResp =
             await http.get(fullUri).timeout(const Duration(seconds: 5));
         if (fullResp.statusCode == 200) {
@@ -120,7 +120,7 @@ class UpdateService {
         return '';
       }
       if (remoteText.isEmpty && !fullSupported) {
-        final uri = Uri.parse('$url/PIC/app_version.txt?t=$ts');
+        final uri = Uri.parse('$url/PIC/SELL_app_version.txt?t=$ts');
         final response =
             await http.get(uri).timeout(const Duration(seconds: 5));
         if (response.statusCode != 200) return '';

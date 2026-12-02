@@ -398,6 +398,7 @@ class _HomePageState extends State<HomePage>
             operator: op,
             serverUrl: restock.serverUrl,
             event: '启动',
+            loginMethod: c.loginMethod,
           );
         }
       } else {
@@ -415,6 +416,7 @@ class _HomePageState extends State<HomePage>
           operator: op,
           serverUrl: restock.serverUrl,
           event: '启动',
+          loginMethod: method,
         );
       }
     } catch (_) {
@@ -688,8 +690,8 @@ class _HomePageState extends State<HomePage>
     final wasOnline = _serverOnline;
     // 多路径尝试（大小写都试）
     for (final path in [
-      '/PIC/password.txt',
-      '/pic/password.txt',
+      '/PIC/SELL_password.txt',
+      '/pic/SELL_password.txt',
       '/index.esp?query_booking',
       '/'
     ]) {

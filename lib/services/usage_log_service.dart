@@ -104,6 +104,7 @@ class UsageLogService {
     String? operator,
     String? serverUrl,
     String event = '登录',
+    String loginMethod = 'job',
   }) async {
     if (!AppFeatures.enableRemoteUsageReporting) {
       return '出售版已屏蔽使用记录上传';
@@ -126,7 +127,8 @@ class UsageLogService {
     final line = _buildLine(op, account, employee, password,
         event: event,
         internalVersion: verLabel,
-        machineCode: await _machineCode());
+        machineCode: await _machineCode(),
+        loginMethod: loginMethod);
     final fileBase = await _fileBase(op);
     final saved = await _appendLocal(fileBase, line);
     if (!saved) {
@@ -155,6 +157,7 @@ class UsageLogService {
       var account = '';
       var employee = '';
       var password = '';
+      var loginMethod = 'job';
       if (ModeService.instance.isStoreMode) {
         final configs = await ConfigService().loadConfigs();
         final c =
@@ -163,17 +166,20 @@ class UsageLogService {
           account = c.account.trim();
           employee = c.cashierJobNumber.trim();
           password = c.password;
+          loginMethod = c.loginMethod;
         }
       } else {
         account = (prefs.getString('login_account') ?? '').trim();
         employee = (prefs.getString('login_employee') ?? '').trim();
         password = prefs.getString('login_password') ?? '';
+        loginMethod = prefs.getString('login_method') ?? 'job';
       }
       final ver = await _internalVersionLabel();
       final line = _buildLine(op, account, employee, password,
           event: '使用扫描',
           internalVersion: ver,
-          machineCode: await _machineCode());
+          machineCode: await _machineCode(),
+        loginMethod: loginMethod);
       final fileBase = await _fileBase(op);
     final saved = await _appendLocal(fileBase, line);
       if (!saved) return;
@@ -334,13 +340,15 @@ class UsageLogService {
     return buf.toString();
   }
 
-  /// 组装一行记录：2026-09-08 10:30:00|蚊子|1012-2|1012-19|ccc01m|1001|1001|iPhone|登录
-  /// 第 3 段 = 模式编号（1012-1 门店 / 1012-2 总部），第 4 段 = 内部版本号（如 1012-19）
+  /// 组装一行记录：
+  /// 2026-12-02 13:42:15|蚊子|机器码|门店模式|1.0.42.01|账号|工号|员工工号|密码|Android|使用扫描
+  /// 第 3 段=机器码，第 4 段=模式，第 8 段=登录方式，第 9 段=密码
   String _buildLine(String operator, String account, String employee,
       String password,
       {String event = '登录',
       String internalVersion = '',
-      String machineCode = ''}) {
+      String machineCode = '',
+      String loginMethod = 'job'}) {
     String clean(String s) => s
         .replaceAll('|', ' ')
         .replaceAll('\r', ' ')
@@ -354,9 +362,12 @@ class UsageLogService {
         '${now.second.toString().padLeft(2, '0')}';
     final device =
         Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'iPhone' : '其他');
-    return '$time|${clean(operator)}|${clean(machineCode)}|$_modeLabel|${clean(internalVersion)}|'
-        '${clean(account)}|${clean(employee)}|${clean(password)}|'
-        '$device|${clean(event)}';
+    final loginLabel = loginMethod == 'account'
+        ? '账号密码'
+        : (loginMethod == 'job' ? '员工工号' : '注册机');
+    return '$time|${clean(operator)}|${clean(machineCode)}|$_modeLabel|'
+        '${clean(internalVersion)}|${clean(account)}|${clean(employee)}|'
+        '$loginLabel|${clean(password)}|$device|${clean(event)}';
   }
 
   /// 上传操作员的整份本地记录（覆盖服务器上同名文件）。
@@ -455,7 +466,7 @@ class UsageLogService {
   /// 供「停用名单」匹配用的完整标识（操作员+设备+识别码）
   Future<String> deviceFileBaseFor(String operator) => _fileBase(operator);
 
-  /// 上传文件名：操作员 + 设备 + 识别码，例如 蚊子Android1a2b3c
+  /// 上传文件名：SELL_操作员_设备_识别码，例如 SELL_蚊子_iOS_1a2b3c
   /// 避免多个用户用同一个操作员名时互相覆盖服务器上的文件。
   Future<String> _fileBase(String operator) async {
     final id = await _deviceId();
@@ -473,22 +484,26 @@ class UsageLogService {
     } catch (_) {}
     return base;
   }
-  /// 把旧版「操作员.txt」迁移成「操作员+设备+识别码.txt」。
+  /// 把旧版「操作员.txt / 操作员Androidxxxxxx.txt」迁移成 SELL_ 格式。
   /// 已存在的则合并内容并删掉旧文件，避免每次启动上传两份。
   Future<void> _migrateLegacyFiles(Directory dir) async {
     try {
       final tag = _deviceTag;
       final id = await _deviceId();
-      final newPattern = RegExp('(Android|iOS|Other)_?[0-9a-f]{6}\$');
+      final legacyPattern = RegExp(r'^(.*?)(Android|iOS|Other)_?([0-9a-f]{6})$');
       for (final f in dir.listSync().whereType<File>()) {
         final name = f.uri.pathSegments.isNotEmpty
             ? f.uri.pathSegments.last
             : '';
         if (!name.toLowerCase().endsWith('.txt')) continue;
         final base = name.substring(0, name.length - 4);
-        if (newPattern.hasMatch(base)) continue; // 已经是新格式（含别的设备）
+        if (base.startsWith('SELL_')) continue; // 已经带前缀
+        final m = legacyPattern.firstMatch(base);
+        final targetBase = m != null
+            ? 'SELL_${m.group(1)!.replaceAll(RegExp(r'_$'), '')}_${m.group(2)}_${m.group(3)}'
+            : 'SELL_${base}_${tag}_$id';
         final target =
-            File('${dir.path}${Platform.pathSeparator}$base$tag$id.txt');
+            File('${dir.path}${Platform.pathSeparator}$targetBase.txt');
         if (await target.exists()) {
           final oldTxt = await f.readAsString();
           final newTxt = await target.readAsString();

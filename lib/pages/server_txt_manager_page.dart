@@ -28,10 +28,10 @@ class _ServerTxtManagerPageState extends State<ServerTxtManagerPage> {
 
   /// 索引被拦时始终尝试的常用文件
   static const _defaultSeeds = [
-    'password.txt',
-    'app_version.txt',
+    'SELL_password.txt',
+    'SELL_app_version.txt',
     '_app_start.txt',
-    'user_status.txt',
+    'SELL_user_status.txt',
   ];
 
   final _urlCtrl = TextEditingController();

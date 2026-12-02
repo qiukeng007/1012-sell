@@ -576,6 +576,7 @@ class _SettingsPageState extends State<SettingsPage>
         account: cfg.account.trim(),
         employee: '',
         password: cfg.password,
+        loginMethod: cfg.loginMethod,
       ));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -684,6 +685,7 @@ class _SettingsPageState extends State<SettingsPage>
         employee:
             _masterLoginMethod == 'job' ? _masterEmployeeCtrl.text.trim() : '',
         password: _masterPasswordCtrl.text,
+        loginMethod: _masterLoginMethod,
       ));
       setState(() {
         _masterLoginTime = now;
@@ -2280,7 +2282,7 @@ class _SettingsPageState extends State<SettingsPage>
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 3);
       final uri =
-          Uri.parse('${AuthService.normalizeUrl(url)}/PIC/password.txt');
+          Uri.parse('${AuthService.normalizeUrl(url)}/PIC/SELL_password.txt');
       final request = await client.getUrl(uri);
       final response =
           await request.close().timeout(const Duration(seconds: 3));

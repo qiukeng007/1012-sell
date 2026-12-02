@@ -24,7 +24,7 @@ class AppFeatures {
   static const String licensePackageId = 'com.qiukeng.pospalstock.sell';
 
   /// 出售版独立在线更新目录：
-  /// {updateBaseUrl}/PIC/app_version_full.txt
+  /// {updateBaseUrl}/PIC/SELL_app_version_full.txt
   /// {updateBaseUrl}/PIC/app-release.apk
   /// {updateBaseUrl}/PIC/patch_notes.txt
   static String get updateBaseUrl => '${AppHost.base}/sell';

@@ -44,7 +44,7 @@ class AuthService {
       if (url.isEmpty) return '';
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 5);
-      final uri = Uri.parse('$url/PIC/password.txt');
+      final uri = Uri.parse('$url/PIC/SELL_password.txt');
       final request = await client.getUrl(uri);
       final response = await request.close().timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {

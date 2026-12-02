@@ -13,10 +13,13 @@ class DeviceStatusResult {
   const DeviceStatusResult({required this.enabled, this.reason = ''});
 }
 
-/// 后台按「机器码」停用设备：PIC/device_status.txt
-/// 每行：机器码|1  或  机器码|0|停用原因
-/// *|0 表示未列出的设备默认停用（白名单模式）。
-/// 文件不存在 / 网络失败 → 默认允许，避免误锁。
+/// 后台按「机器码」停用设备。
+///
+/// 首选在线接口：index.esp?sell_auth&mc=机器码 → ok / deny|原因
+/// 接口不可达时回退到 PIC/device_status.txt：
+///   每行：机器码|1  或  机器码|0|停用原因
+///   *|0 表示未列出的设备默认停用（白名单模式）。
+/// 两种方式都失败（文件也不存在）→ 默认允许，避免断网误锁。
 class DeviceStatusService {
   static String get _base => AppHost.base;
 
@@ -26,9 +29,41 @@ class DeviceStatusService {
   static Future<DeviceStatusResult> check(String machineCode) async {
     final code = _norm(machineCode);
     if (code.isEmpty) return const DeviceStatusResult(enabled: true);
+
+    // 首选服务端在线校验。返回 null 表示网络失败/响应不可判定，交给文件兜底。
+    final online = await _checkSellAuth(code);
+    if (online != null) return online;
+
+    return _checkStatusFile(code);
+  }
+
+  /// 在线授权校验：index.esp?sell_auth&mc=机器码
+  /// 服务端 POST 才进 index.esp；返回内容是 GBK，中文不用，只看 ASCII 前缀。
+  static Future<DeviceStatusResult?> _checkSellAuth(String code) async {
+    try {
+      final uri = Uri.parse('$_base/index.esp?sell_auth&mc=$code');
+      final resp = await http.post(uri).timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return null;
+      // latin1 逐字节映射，保证 ASCII 前缀不受 GBK 中文影响。
+      final text = latin1.decode(resp.bodyBytes, allowInvalid: true).trim();
+      final lower = text.toLowerCase();
+      if (lower.startsWith('ok')) {
+        return const DeviceStatusResult(enabled: true);
+      }
+      if (lower.startsWith('deny')) {
+        // deny|原因 里的原因是 GBK，App 统一用固定文案提示。
+        return const DeviceStatusResult(enabled: false, reason: '');
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<DeviceStatusResult> _checkStatusFile(String code) async {
     try {
       final uri = Uri.parse(
-          '$_base/PIC/device_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
       final resp = await http.get(uri).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return const DeviceStatusResult(enabled: true);
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
@@ -69,6 +104,7 @@ class DeviceStatusService {
       return const DeviceStatusResult(enabled: true);
     }
   }
+
   /// 自动登记设备：`device_status.txt` 里没有这台设备时，追加一行
   /// `操作员|机器码|1|启用` 后整份回传。
   static Future<void> syncRegistry(String operator, String machineCode) async {
@@ -76,7 +112,7 @@ class DeviceStatusService {
     if (code.isEmpty) return;
     try {
       final uri = Uri.parse(
-          '$_base/PIC/device_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
       final resp = await http.get(uri).timeout(const Duration(seconds: 6));
       var body = '';
       if (resp.statusCode == 200) {
@@ -108,7 +144,7 @@ class DeviceStatusService {
       line('--$boundary');
       line('Content-Disposition: form-data; name="user"');
       line('');
-      w(utf8.encode('device_status'));
+      w(utf8.encode('SELL_status'));
       w(const [13, 10]);
       line('--$boundary');
       line('Content-Disposition: form-data; name="image"; filename="log.txt"');
