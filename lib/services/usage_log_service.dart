@@ -60,6 +60,19 @@ class UsageLogService {
   static const String _diagKey = 'usage_log_diag';
   static const int _maxDiag = 100;
 
+  /// 启动计数：每 5 次启动才真正上传一次（平时只记本地）
+  static const String _launchCountKey = 'usage_launch_count';
+  bool? _uploadAllowed;
+
+  Future<bool> _allowUpload() async {
+    if (_uploadAllowed != null) return _uploadAllowed!;
+    final prefs = await SharedPreferences.getInstance();
+    final n = (prefs.getInt(_launchCountKey) ?? 0) + 1;
+    await prefs.setInt(_launchCountKey, n);
+    _uploadAllowed = n % 5 == 0;
+    return _uploadAllowed!;
+  }
+
   /// 设备识别码（首次生成后固定存在本机，用来区分同名操作员）
   static const String _deviceIdKey = 'usage_device_id';
 
@@ -167,6 +180,11 @@ class UsageLogService {
 
   /// 应用启动或登录后调用：把本地各操作员记录整份上传到服务器
   Future<String> flushPending({String? operator, String? serverUrl}) async {
+    // 降低上报频率：每 5 次启动才上传一次，其余只在本地累计
+    if (!await _allowUpload()) {
+      await _diag('本次启动不上传（每5次启动上传一次）');
+      return '本次不上传（第5次启动才上传）';
+    }
     if (!AppFeatures.enableRemoteUsageReporting) {
       return '出售版已屏蔽使用记录上传';
     }

@@ -19,6 +19,7 @@ import '../services/keepalive_logger.dart';
 import '../services/foreground_service.dart';
 import '../services/usage_log_service.dart';
 import '../services/mode_service.dart';
+import '../widgets/license_info_card.dart';
 import '../widgets/operator_barcode_card.dart';
 import '../widgets/config_form.dart';
 import '../widgets/login_button.dart';
@@ -1033,6 +1034,10 @@ class _SettingsPageState extends State<SettingsPage>
       () => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _buildAdvancedSettingsButton(),
+          ),
+      () => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: const LicenseInfoCard(),
           ),
       () => Padding(
             padding: const EdgeInsets.only(bottom: 24),

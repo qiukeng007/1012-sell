@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_features.dart';
 import '../services/auth_service.dart';
 import '../services/license_service.dart';
+import '../services/trial_service.dart';
 import '../services/device_status_service.dart';
 import '../services/usage_log_service.dart';
 import '../utils/constants.dart';
@@ -57,21 +58,6 @@ class _ActivationGateState extends State<ActivationGate> {
     final active = await LicenseService.instance.isActivated();
     final prefs = await SharedPreferences.getInstance();
 
-    // 首次启动起 3 天试用
-    const trialMs = 3 * 24 * 60 * 60 * 1000;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final trialStart = prefs.getInt('sale_trial_start') ?? 0;
-    var trialActive = false;
-    var trialLeft = 0;
-    if (trialStart == 0) {
-      await prefs.setInt('sale_trial_start', nowMs);
-      trialActive = true;
-      trialLeft = 3;
-    } else {
-      final left = trialMs - (nowMs - trialStart);
-      trialActive = left > 0;
-      trialLeft = trialActive ? (left / (24 * 60 * 60 * 1000)).ceil() : 0;
-    }
 
     final operator = AuthService(prefs).operatorName.trim();
 
@@ -86,6 +72,17 @@ class _ActivationGateState extends State<ActivationGate> {
       blockedReason = st.reason;
     } catch (_) {}
 
+    // 试用期以「机器码」为准：服务器有记录就用服务器的（卸载重装不重置）
+    var trialActive = false;
+    var trialLeft = 0;
+    if (machineCode.isNotEmpty) {
+      try {
+        final startMs = await TrialService.trialStartMs(machineCode);
+        trialLeft = TrialService.daysLeft(startMs);
+        trialActive = trialLeft > 0;
+      } catch (_) {}
+    }
+
     if (!mounted) return;
     setState(() {
       _licenseValid = active;
@@ -96,7 +93,8 @@ class _ActivationGateState extends State<ActivationGate> {
       _blockedReason = blockedReason;
       _trialActive = trialActive && !active;
       _trialDaysLeft = trialLeft;
-      _activated = active && operator.isNotEmpty;
+      // 试用期内直接进入 App，不弹注册；到期后才强制注册
+      _activated = (active || trialActive) && operator.isNotEmpty;
       _checking = false;
     });
     if (machineCode.isEmpty && !active && operator.isNotEmpty) {
