@@ -26,7 +26,6 @@ import '../widgets/login_button.dart';
 import 'mode_select_page.dart';
 import 'advanced_settings_page.dart';
 import '../services/advanced_settings_service.dart';
-import 'server_txt_manager_page.dart';
 import 'wechat_login_page.dart';
 import 'notify_card.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
@@ -80,8 +79,6 @@ class _SettingsPageState extends State<SettingsPage>
   bool _updatingSuppliers = false;
   bool _autoSupplierSyncing = false;
   String _appVersion = '';
-  int _versionTapCount = 0;
-  Timer? _versionTapTimer;
   String _serverStatus = '';
   Timer? _autoSaveTimer;
   Timer? _serverCheckTimer;
@@ -3122,74 +3119,9 @@ class _SettingsPageState extends State<SettingsPage>
     return Center(
       child: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 24),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _onVersionTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-            child: Text(
-              '当前版本: $_appVersion',
-              style: const TextStyle(
-                  fontSize: 12, color: AppConstants.textSecondary),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 连续点击版本号 15 次触发管理员后门（每次间隔 3.5 秒内都算）
-  void _onVersionTap() {
-    _versionTapTimer?.cancel();
-    _versionTapCount++;
-    if (_versionTapCount >= 15) {
-      _versionTapCount = 0;
-      _askAdminPassword();
-      return;
-    }
-    _versionTapTimer = Timer(const Duration(milliseconds: 3500), () {
-      _versionTapCount = 0;
-    });
-  }
-
-  Future<void> _askAdminPassword() async {
-    final ctrl = TextEditingController();
-    final input = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('管理员验证'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          obscureText: true,
-          decoration: const InputDecoration(hintText: '请输入管理员密码'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    if (input == null) return;
-    if (input.trim() != '99252057') {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('密码错误'), duration: Duration(seconds: 2)),
-      );
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => ServerTxtManagerPage(
-          initialServerUrl: _restockConfig.serverUrl,
-        ),
+        child: Text('当前版本: $_appVersion',
+            style: const TextStyle(
+                fontSize: 12, color: AppConstants.textSecondary)),
       ),
     );
   }
