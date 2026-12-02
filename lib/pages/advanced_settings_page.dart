@@ -123,6 +123,17 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
+                        icon: Icons.swap_horiz,
+                        title: '调货功能',
+                        subtitle: '关闭后首页不能点卡片调货，只能双击改库存',
+                        value: _svc.allowTransfer,
+                        onChanged: (v) async {
+                          await _svc.setAllowTransfer(v);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      const Divider(height: 1),
+                      _switchTile(
                         icon: Icons.monetization_on,
                         title: '价格修改',
                         subtitle: '双击售价 / 进价可改价并同步到门店',

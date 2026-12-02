@@ -3323,6 +3323,10 @@ class _QueryPageState extends State<QueryPage>
 
   void _onTransferTap(String storeKey) {
     HapticFeedback.mediumImpact();
+    if (!AdvancedSettingsService.instance.allowTransfer) {
+      _showBanner('调货功能已在高级设置里关闭', isError: true);
+      return;
+    }
     if (!AdvancedSettingsService.instance.allowStock) {
       _showBanner('库存修改已在高级设置里关闭', isError: true);
       return;
@@ -3387,8 +3391,12 @@ class _QueryPageState extends State<QueryPage>
           delta: _getDelta(key),
           btnType: _getBtnType(key),
           disabled: !entry.ok || entry.data == null,
-          showButton: keys.length > 1,
-          onTap: keys.length > 1 ? () => _onTransferTap(key) : null,
+          showButton: keys.length > 1 &&
+              AdvancedSettingsService.instance.allowTransfer,
+          onTap: (keys.length > 1 &&
+                  AdvancedSettingsService.instance.allowTransfer)
+              ? () => _onTransferTap(key)
+              : null,
           onDoubleTap: () => _startEditStock(key),
           isEditing: _editStockKey == key,
           stockController: _editStockKey == key ? _editStockController : null,

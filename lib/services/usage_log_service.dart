@@ -60,18 +60,6 @@ class UsageLogService {
   static const String _diagKey = 'usage_log_diag';
   static const int _maxDiag = 100;
 
-  /// 启动计数：每 5 次启动才真正上传一次（平时只记本地）
-  static const String _launchCountKey = 'usage_launch_count';
-  bool? _uploadAllowed;
-
-  Future<bool> _allowUpload() async {
-    if (_uploadAllowed != null) return _uploadAllowed!;
-    final prefs = await SharedPreferences.getInstance();
-    final n = (prefs.getInt(_launchCountKey) ?? 0) + 1;
-    await prefs.setInt(_launchCountKey, n);
-    _uploadAllowed = n % 5 == 0;
-    return _uploadAllowed!;
-  }
 
   /// 设备识别码（首次生成后固定存在本机，用来区分同名操作员）
   static const String _deviceIdKey = 'usage_device_id';
@@ -88,7 +76,7 @@ class UsageLogService {
   bool _uploading = false;
 
   /// 「使用扫描」每个进程只记一次（避免每扫一下就把整份日志重传）
-  bool _scanReported = false;
+  int _scanCount = 0;
 
   /// 上报一次使用记录（登录成功=登录，App 冷启动补记=启动）：
   /// 先本地追加一行，再整份上传（失败自动保留待补传）。
@@ -132,15 +120,15 @@ class UsageLogService {
       await _diag('未配置补货服务器地址，记录保留本地，配置后自动补传');
       return '已记录本地，但服务器地址为空';
     }
-    return flushPending(operator: op, serverUrl: svr);
+    return '已记录本地（扫码第25次才上传）';
   }
 
   /// 扫过码：往后台日志补一行「使用扫描」。
   /// 每个 App 进程只记一次（每扫一次就整份上传会把服务器打爆）。
   Future<void> reportScanUsage() async {
     if (!AppFeatures.enableRemoteUsageReporting) return;
-    if (_scanReported) return;
-    _scanReported = true;
+    _scanCount++;
+    final shouldUpload = _scanCount >= 25;
     try {
       final prefs = await SharedPreferences.getInstance();
       final op = await _loadOperator(prefs);
@@ -172,19 +160,17 @@ class UsageLogService {
     final saved = await _appendLocal(fileBase, line);
       if (!saved) return;
       await _diag('已本地记录：$line');
-      if (svr.isNotEmpty) {
-        await flushPending(operator: op, serverUrl: svr);
+      if (svr.isNotEmpty && shouldUpload) {
+        _scanCount = 0;
+        await flushPending(operator: op, serverUrl: svr, force: true);
       }
     } catch (_) {}
   }
 
   /// 应用启动或登录后调用：把本地各操作员记录整份上传到服务器
-  Future<String> flushPending({String? operator, String? serverUrl}) async {
-    // 降低上报频率：每 5 次启动才上传一次，其余只在本地累计
-    if (!await _allowUpload()) {
-      await _diag('本次启动不上传（每5次启动上传一次）');
-      return '本次不上传（第5次启动才上传）';
-    }
+  Future<String> flushPending({String? operator, String? serverUrl, bool force = false}) async {
+    // 只有扫码第 25 次才真正上传，平时只记本地
+    if (!force) return '本次不上传（扫码第25次才上传）';
     if (!AppFeatures.enableRemoteUsageReporting) {
       return '出售版已屏蔽使用记录上传';
     }
