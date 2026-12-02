@@ -571,6 +571,8 @@ class _QueryPageState extends State<QueryPage>
   }
 
   Future<void> _query(String barcode) async {
+    // 手动输入/扫码搜索都算一次（第 25 次触发上报）
+    unawaited(UsageLogService.instance.reportScanUsage());
     HapticFeedback.mediumImpact();
     if (barcode.trim().isEmpty) return;
     _barcodeFocus.unfocus(); // 收起键盘
@@ -3225,9 +3227,6 @@ class _QueryPageState extends State<QueryPage>
                             if (result != null) {
                               _barcodeController.text = result;
                               _query(result);
-                              // 后台留一条「使用扫描」记录（每个进程只记一次）
-                              unawaited(
-                                  UsageLogService.instance.reportScanUsage());
                             }
                           },
                     style: ElevatedButton.styleFrom(
@@ -5347,7 +5346,6 @@ class _QueryPageState extends State<QueryPage>
     if (!mounted) return;
     final v = (scanned ?? '').trim();
     if (v.isEmpty) return;
-    unawaited(UsageLogService.instance.reportScanUsage());
     final cur = controller.text.trim();
     final next = cur.isEmpty ? v : '$cur,$v';
     controller.text = next;
