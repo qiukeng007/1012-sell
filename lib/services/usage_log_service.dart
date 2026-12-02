@@ -441,7 +441,8 @@ class UsageLogService {
   /// 避免多个用户用同一个操作员名时互相覆盖服务器上的文件。
   Future<String> _fileBase(String operator) async {
     final id = await _deviceId();
-    final base = '$operator$_deviceTag$id';
+    // 销售版命名：SELL_操作员_设备_识别码（例如 SELL_蚊子_iOS_1a2b3c）
+    final base = 'SELL_${operator}_${_deviceTag}_$id';
     // 老版本用的是「操作员.txt」：升级后第一次上报就改名成新文件名，
     // 避免本地同一个操作员出现两份记录。
     try {
@@ -460,7 +461,7 @@ class UsageLogService {
     try {
       final tag = _deviceTag;
       final id = await _deviceId();
-      final newPattern = RegExp('(Android|iOS|Other)[0-9a-f]{6}\$');
+      final newPattern = RegExp('(Android|iOS|Other)_?[0-9a-f]{6}\$');
       for (final f in dir.listSync().whereType<File>()) {
         final name = f.uri.pathSegments.isNotEmpty
             ? f.uri.pathSegments.last
