@@ -48,6 +48,11 @@ class ModeService {
       final detected = await _detectLegacyMode(prefs);
       if (detected != null) _store = detected;
     }
+    // 销售版只支持门店模式：直接定死并标记为已选择，启动不再询问
+    _store = true;
+    _selected = true;
+    await prefs.setString(prefsKey, storeValue);
+    await prefs.setBool(selectedKey, true);
     _loaded = true;
   }
 

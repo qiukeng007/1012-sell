@@ -186,3 +186,7 @@ Python `newline=''` 改变了文件读取方式，导致 `\r\n` vs `\n` 不匹�
 - 销售版图标源文件：`D:\APP_DEMO\图片\sell2.png`，用 `_tools/apply_app_icon.py` 生成 Android mipmap + iOS AppIcon
 - 更新说明只读销售版专用文件：`PIC/sell_patch_notes.txt`（根目录），**不要**再回退主包的 patch_notes.txt
 - 门店登录只保留「员工工号登录」（HTTP 直连），已移除网页账号密码登录（会话容易过期）
+### 销售版只支持门店模式（2026-12-02）
+- `ModeService` 强制 `store` + `selected=true`，首次启动不再询问模式
+- 配置页底部已移除「当前模式 / 重置模式」卡片
+- 门店登录只走员工工号 HTTP 登录（账号:工号 + 工号密码），配置里不再显示登录方式切换

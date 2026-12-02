@@ -467,7 +467,8 @@ class _SettingsPageState extends State<SettingsPage>
     // 销售版：不再使用网页登录（会话容易过期），两种方式都走 HTTP 直连：
     // - 员工工号登录：账号:工号 + 工号密码
     // - 账号密码登录：账号 + 登录密码
-    final useEmployee = config.loginMethod != 'account';
+    // 销售版只支持员工工号 HTTP 登录
+    const useEmployee = true;
     if (useEmployee && config.cashierJobNumber.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -486,7 +487,7 @@ class _SettingsPageState extends State<SettingsPage>
     try {
       await widget.loginService.login(
         config,
-        useEmployee: useEmployee,
+        useEmployee: true,
         onProgress: (progress) {
           if (mounted) {
             setState(() {
@@ -1030,10 +1031,6 @@ class _SettingsPageState extends State<SettingsPage>
       () => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _buildPhotoQueueCard(),
-          ),
-      () => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _buildModeResetCard(),
           ),
       () => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
