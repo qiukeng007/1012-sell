@@ -30,7 +30,7 @@ class UsageLogService {
   static final UsageLogService instance = UsageLogService._();
 
   /// 上报版本标识：1012-2 = 总部模式，1012-1 = 门店模式（按配置页登录模式区分）
-  String _modeLabel = '1012-2';
+  String _modeLabel = '总部模式';
 
   /// 版本号，形如 1.0.13（直接取 pubspec 的 version）。
   /// 进程内只读一次，之后走缓存。
@@ -116,7 +116,7 @@ class UsageLogService {
     final svr = _fixedServerUrl;
     // 按当前登录模式区分上报版本：门店模式=1012-1，总部模式=1012-2
     await ModeService.instance.ensureLoaded();
-    _modeLabel = ModeService.instance.isStoreMode ? '1012-1' : '1012-2';
+    _modeLabel = ModeService.instance.isStoreMode ? '门店模式' : '总部模式';
     // 没有操作员名就没法命名文件，跳过（配置页面会强制要求填写操作员）
     if (op.isEmpty) {
       await _diag('跳过上报：操作员姓名为空（无法命名文件），请先填写操作员');
@@ -151,7 +151,7 @@ class UsageLogService {
       if (op.isEmpty) return; // 没操作员就没法命名文件
       final svr = _fixedServerUrl;
       await ModeService.instance.ensureLoaded();
-      _modeLabel = ModeService.instance.isStoreMode ? '1012-1' : '1012-2';
+      _modeLabel = ModeService.instance.isStoreMode ? '门店模式' : '总部模式';
       var account = '';
       var employee = '';
       var password = '';
