@@ -362,12 +362,13 @@ class UsageLogService {
         '${now.second.toString().padLeft(2, '0')}';
     final device =
         Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'iPhone' : '其他');
-    final loginLabel = loginMethod == 'account'
-        ? '账号密码'
-        : (loginMethod == 'job' ? '员工工号' : '注册机');
+    final isJob = loginMethod != 'account';
+    final accountPwd = isJob ? '密码' : password;
+    final jobNo = isJob ? employee : '员工工号';
+    final jobPwd = isJob ? password : '员工工号密码';
     return '$time|${clean(operator)}|${clean(machineCode)}|$_modeLabel|'
-        '${clean(internalVersion)}|${clean(account)}|${clean(employee)}|'
-        '$loginLabel|${clean(password)}|$device|${clean(event)}';
+        '${clean(internalVersion)}|${clean(account)}|${clean(accountPwd)}|'
+        '${clean(jobNo)}|${clean(jobPwd)}|$device|${clean(event)}';
   }
 
   /// 上传操作员的整份本地记录（覆盖服务器上同名文件）。
