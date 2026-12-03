@@ -10,10 +10,20 @@ import '../services/app_sound_service.dart';
 
 /// Strips GS1 symbology identifier prefixes like ]C1, ]e0, etc.
 String _cleanBarcode(String raw_) {
-  if (raw_.startsWith(']C1')) return raw_.substring(3);
-  if (raw_.startsWith(']e0')) return raw_.substring(3);
-  if (raw_.startsWith(']E0')) return raw_.substring(3);
-  return raw_;
+  var s = raw_;
+  if (s.startsWith(']C1')) {
+    s = s.substring(3);
+  } else if (s.startsWith(']e0')) {
+    s = s.substring(3);
+  } else if (s.startsWith(']E0')) {
+    s = s.substring(3);
+  }
+  // iOS 会把 UPC-A（12 位）识别成 EAN-13，前面补一个 0；安卓不会。
+  // 13 位纯数字且以 0 开头时去掉这个补位 0，保证两平台结果一致。
+  if (Platform.isIOS && RegExp(r'^0\d{12}$').hasMatch(s)) {
+    s = s.substring(1);
+  }
+  return s;
 }
 
 class ScannerView extends StatefulWidget {

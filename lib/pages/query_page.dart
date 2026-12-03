@@ -618,6 +618,24 @@ class _QueryPageState extends State<QueryPage>
         enabledConfigs,
         barcode.trim(),
       );
+      // iOS 扫码偶尔多带一个 0：全部门店都查不到时，去掉前导/尾随 0 再试一次
+      if (result.stores.values.every((s) => s.data == null)) {
+        final raw = barcode.trim();
+        String? alt;
+        if (raw.length > 7 && raw.startsWith('0')) {
+          alt = raw.substring(1);
+        } else if (raw.length > 7 && raw.endsWith('0')) {
+          alt = raw.substring(0, raw.length - 1);
+        }
+        if (alt != null) {
+          final retry = await widget.queryService
+              .queryAllStores(enabledConfigs, alt);
+          if (retry.stores.values.any((s) => s.data != null)) {
+            result = retry;
+            _barcodeController.text = alt;
+          }
+        }
+      }
       if (result.diagnostics != null) {
         allDiags.addAll(result.diagnostics!);
       }
