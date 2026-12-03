@@ -161,7 +161,7 @@ class UpdateService {
   Future<bool> openDownloadPage([String? serverUrl]) async {
     final configured = serverUrl?.trim() ?? '';
     final baseUrl = normalizeUrl(configured.isEmpty ? fixedServer : configured);
-    final url = '$baseUrl/PIC/app-release.apk';
+    final url = '$baseUrl/PIC/SELL_app-release.apk';
     final uri = Uri.parse(url);
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }

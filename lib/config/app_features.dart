@@ -27,7 +27,7 @@ class AppFeatures {
   /// {updateBaseUrl}/PIC/SELL_app_version_full.txt
   /// {updateBaseUrl}/PIC/app-release.apk
   /// {updateBaseUrl}/PIC/patch_notes.txt
-  static String get updateBaseUrl => '${AppHost.base}/sell';
+  static String get updateBaseUrl => AppHost.base;
 
   static const String licensePublicKey =
       'cXK7bl5AuD7363rtUQRzu_KlUxNhcwDzJOAyeexrnPg';
