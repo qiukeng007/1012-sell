@@ -240,7 +240,7 @@ class _HomePageState extends State<HomePage>
         // 回到前台再确认一次操作员有没有被后台停用
         if (AppFeatures.enableRemoteUsageReporting) {
           unawaited(_checkUserStatus(
-            _restockService?.serverUrl ?? '',
+            AppFeatures.updateBaseUrl,
             _restockService?.operatorName ?? '',
           ));
         }
@@ -282,7 +282,7 @@ class _HomePageState extends State<HomePage>
         // 操作员/服务器改了也重新确认停用状态
         if (AppFeatures.enableRemoteUsageReporting) {
           unawaited(_checkUserStatus(
-            restockConfig.serverUrl,
+            AppFeatures.updateBaseUrl,
             restockConfig.operatorName,
           ));
         }
@@ -335,7 +335,7 @@ class _HomePageState extends State<HomePage>
             _restockService = RestockService(effectiveConfig);
           }
         }
-        final svrUrl = _restockService?.serverUrl ?? 'http://192.168.1.138';
+        final svrUrl = AppFeatures.updateBaseUrl;
 
         // 检查是否需要系统授权
         _configJson = jsonEncode({
@@ -541,7 +541,7 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _showAuthDialog() async {
     final pwdCtrl = TextEditingController();
-    final serverUrl = _restockService?.serverUrl ?? 'http://192.168.1.138';
+    final serverUrl = AppFeatures.updateBaseUrl;
     final remotePwd = await _authService.fetchRemotePassword(serverUrl);
     final useFallback = remotePwd.isEmpty;
     final effectivePwd = useFallback ? '21771737' : remotePwd;
@@ -606,7 +606,7 @@ class _HomePageState extends State<HomePage>
       if (_authService.operatorName.isEmpty) {
         await _showOperatorDialog();
       }
-      final serverUrl = _restockService?.serverUrl ?? 'http://192.168.1.138';
+      final serverUrl = AppFeatures.updateBaseUrl;
       await _authService.authorize(_configJson, serverUrl,
           operator: _authService.operatorName);
 
@@ -682,8 +682,8 @@ class _HomePageState extends State<HomePage>
         setState(() => _pendingSubmitCount = pending);
       }
     } catch (_) {}
-    String? url = _restockService?.serverUrl;
-    if (url == null || url.isEmpty) {
+    String url = AppFeatures.updateBaseUrl;
+    if (url.isEmpty) {
       if (mounted) setState(() => _serverOnline = false);
       return;
     }

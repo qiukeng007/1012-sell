@@ -381,6 +381,8 @@ class _QueryPageState extends State<QueryPage>
   /// 拉取「补货提交时间」共享记录（补货服务器 PIC 目录下的公共文件）。
   /// 用来在补货按钮上显示这个商品上次提交补货的日期：所有手机看到的是同一份。
   Future<void> _refreshRestockLog() async {
+    // 销售版没有补货功能，不去请求补货服务器，避免无意义的 404 触发安全软件封 IP
+    if (!AppFeatures.enableRestock) return;
     try {
       final raw = await ConfigService.readRestockJson();
       if (raw == null || raw.isEmpty) return;
