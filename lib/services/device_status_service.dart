@@ -16,6 +16,8 @@ class DeviceStatusResult {
   const DeviceStatusResult({required this.enabled, this.reason = ''});
 }
 
+/// ⚠️ 远程 WebEsp 的 sell_auth 只能用 POST body 传机器码。
+/// 禁止写成 `?sell_auth&mc=...` / `?sell_auth=...`，否则 WebServer 会崩。
 /// 后台按「机器码」停用设备。
 ///
 /// 首选在线接口：index.esp?sell_auth（机器码放 POST body）→ ok / deny|原因

@@ -4,6 +4,13 @@ import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/http_ua.dart';
 
+/// ⚠️ 远程 WebServer（易语言 WebEsp）限制，务必遵守：
+/// - URL 里带 `&` 或 `=` 会让 WebServer 进程崩溃
+/// - 自定义 HTTP 头（如 X-Sell-Token）也会让它崩溃
+/// - 路径里多一段 `/xxx` 同样会崩
+///
+/// 因此本服务只保存 token / 生成签名，**不要把参数拼到 URL 或 HTTP 头**。
+/// 需要鉴权时，参数只能放在 POST body 里。
 /// 销售版授权 token / 请求签名。
 ///
 /// 启动时 `sell_auth` 返回 `ok|token=...|secret=...|exp=...`，
