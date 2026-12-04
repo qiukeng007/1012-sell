@@ -412,6 +412,9 @@ class UsageLogService {
         final req = await client.postUrl(Uri.parse(
             '$url/index.esp?uploadlog'));
         req.headers.set('User-Agent', kBrowserUa);
+      for (final e in (await SellAuthService.instance.headers()).entries) {
+        req.headers.set(e.key, e.value);
+      }
         req.headers.set(
           HttpHeaders.contentTypeHeader,
           'multipart/form-data; boundary=$boundary',

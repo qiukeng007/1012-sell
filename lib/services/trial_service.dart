@@ -35,7 +35,7 @@ class TrialService {
         final auth = await SellAuthService.instance.query('');
         final uri = Uri.parse(
             '$_base/PIC/sell_trial_$code.txt');
-        final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
+        final resp = await http.get(uri, headers: await SellAuthService.instance.headersWithUa()).timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200) {
           final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
           if (!body.toLowerCase().contains('<html')) {
@@ -91,6 +91,9 @@ class TrialService {
         final req = await client.postUrl(Uri.parse(
             '$_base/index.esp?uploadlog'));
         req.headers.set('User-Agent', kBrowserUa);
+      for (final e in (await SellAuthService.instance.headers()).entries) {
+        req.headers.set(e.key, e.value);
+      }
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
         req.contentLength = payload.length;

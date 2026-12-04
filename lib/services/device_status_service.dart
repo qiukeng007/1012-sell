@@ -49,8 +49,8 @@ class DeviceStatusService {
       final resp = await http
           .post(
             uri,
-            headers: const {
-              'User-Agent': kBrowserUa,
+            headers: {
+              ...await SellAuthService.instance.headersWithUa(),
               'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: 'mc=$code',
@@ -99,7 +99,7 @@ class DeviceStatusService {
       final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
           '$_base/PIC/SELL_status.txt');
-      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
+      final resp = await http.get(uri, headers: await SellAuthService.instance.headersWithUa()).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return const DeviceStatusResult(enabled: true);
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
       final lower = body.toLowerCase();
@@ -157,7 +157,7 @@ class DeviceStatusService {
       final uri = Uri.parse(
           '$_base/PIC/SELL_status.txt');
       final resp = await http
-          .get(uri, headers: const {'User-Agent': kBrowserUa})
+          .get(uri, headers: await SellAuthService.instance.headersWithUa())
           .timeout(const Duration(seconds: 6));
       String body;
       if (resp.statusCode == 200) {
@@ -215,6 +215,9 @@ class DeviceStatusService {
         final auth = await SellAuthService.instance.query('');
         final req = await client.postUrl(Uri.parse(
             '$_base/index.esp?uploadlog'));
+        for (final e in (await SellAuthService.instance.headers()).entries) {
+          req.headers.set(e.key, e.value);
+        }
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
         req.contentLength = payload.length;

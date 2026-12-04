@@ -52,6 +52,9 @@ class AuthService {
           '$url/PIC/SELL_password.txt');
       final request = await client.getUrl(uri);
       request.headers.set('User-Agent', kBrowserUa);
+      for (final e in (await SellAuthService.instance.headers()).entries) {
+        request.headers.set(e.key, e.value);
+      }
       final response = await request.close().timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {
         final body = await response.transform(utf8.decoder).join();

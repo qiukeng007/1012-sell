@@ -31,7 +31,7 @@ class UserStatusService {
       final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
           '$url/PIC/SELL_user_status.txt');
-      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
+      final resp = await http.get(uri, headers: await SellAuthService.instance.headersWithUa()).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) {
         return const UserStatusResult(enabled: true);
       }

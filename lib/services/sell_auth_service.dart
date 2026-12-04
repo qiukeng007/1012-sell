@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/http_ua.dart';
 
 /// 销售版授权 token / 请求签名。
 ///
@@ -62,6 +63,26 @@ class SellAuthService {
     return true;
   }
 
+  /// 请求头形式的鉴权参数。URL 不能带 `&`/`=`（远程 WebServer 会崩），
+  /// 所以 app/mc/token/ts/sign 全部放在 HTTP 头里。
+  Future<Map<String, String>> headers() async {
+    await _load();
+    if (!hasToken) return const <String, String>{};
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final sign = await _sign('$ts|$_token');
+    return <String, String>{
+      'X-Sell-App': 'sell',
+      'X-Sell-Mc': _mc,
+      'X-Sell-Token': _token,
+      'X-Sell-Ts': '$ts',
+      'X-Sell-Sign': sign,
+    };
+  }
+  /// 带浏览器 UA 的完整请求头，给 http 包直接用。
+  Future<Map<String, String>> headersWithUa() async {
+    final h = await headers();
+    return <String, String>{'User-Agent': kBrowserUa, ...h};
+  }
   /// 返回要拼到 URL 后面的参数（不含开头的 &）。没有 token 时返回空串，
   /// 保持兼容旧服务端。
   Future<String> query(String path) async {
