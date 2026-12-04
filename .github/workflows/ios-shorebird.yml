@@ -49,7 +49,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           set -o pipefail
-          shorebird release ios --no-codesign --flutter-version=3.41.2 2>&1 | tee build_ios.log
+          shorebird release ios --no-codesign --flutter-version=3.41.2 --obfuscate --split-debug-info=build/symbols 2>&1 | tee build_ios.log
 
       - name: Upload build log
         if: always()
