@@ -49,7 +49,7 @@ class AuthService {
       client.connectionTimeout = const Duration(seconds: 5);
       final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$url/PIC/SELL_password.txt${auth.isEmpty ? '' : '?$auth'}');
+          '$url/PIC/SELL_password.txt');
       final request = await client.getUrl(uri);
       request.headers.set('User-Agent', kBrowserUa);
       final response = await request.close().timeout(const Duration(seconds: 4));

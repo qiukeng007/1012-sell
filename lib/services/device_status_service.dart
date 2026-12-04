@@ -18,7 +18,7 @@ class DeviceStatusResult {
 
 /// 后台按「机器码」停用设备。
 ///
-/// 首选在线接口：index.esp?sell_auth&mc=机器码 → ok / deny|原因
+/// 首选在线接口：index.esp?sell_auth（机器码放 POST body）→ ok / deny|原因
 /// 接口不可达时回退到 PIC/device_status.txt：
 ///   每行：机器码|1  或  机器码|0|停用原因
 ///   *|0 表示未列出的设备默认停用（白名单模式）。
@@ -40,11 +40,11 @@ class DeviceStatusService {
     return _checkStatusFile(code);
   }
 
-  /// 在线授权校验：index.esp?sell_auth&mc=机器码
+  /// 在线授权校验：index.esp?sell_auth（机器码放 POST body）
   /// 服务端 POST 才进 index.esp；返回内容是 GBK，中文不用，只看 ASCII 前缀。
   static Future<DeviceStatusResult?> _checkSellAuth(String code) async {
     try {
-      final uri = Uri.parse('$_base/index.esp?sell_auth&mc=$code');
+      final uri = Uri.parse('$_base/index.esp?sell_auth');
       // 不要发空 body 的 POST：安全软件常把空 POST 判成攻击并封 IP
       final resp = await http
           .post(
@@ -98,7 +98,7 @@ class DeviceStatusService {
     try {
       final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
+          '$_base/PIC/SELL_status.txt');
       final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return const DeviceStatusResult(enabled: true);
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
@@ -155,7 +155,7 @@ class DeviceStatusService {
 
       final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
+          '$_base/PIC/SELL_status.txt');
       final resp = await http
           .get(uri, headers: const {'User-Agent': kBrowserUa})
           .timeout(const Duration(seconds: 6));
@@ -214,7 +214,7 @@ class DeviceStatusService {
       try {
         final auth = await SellAuthService.instance.query('');
         final req = await client.postUrl(Uri.parse(
-            '$_base/index.esp?uploadlog${auth.isEmpty ? '' : '&$auth'}'));
+            '$_base/index.esp?uploadlog'));
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
         req.contentLength = payload.length;

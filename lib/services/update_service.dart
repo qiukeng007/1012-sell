@@ -44,7 +44,7 @@ class UpdateService {
       try {
         final auth = await SellAuthService.instance.query('');
         final uri = Uri.parse(
-            '$base/PIC/SELL_patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
+            '$base/PIC/SELL_patch_notes.txt');
         final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
         if (resp.statusCode != 200) continue;
         final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
@@ -108,7 +108,7 @@ class UpdateService {
       try {
         final auth = await SellAuthService.instance.query('');
         final fullUri = Uri.parse(
-            '$url/PIC/SELL_app_version_full.txt?t=$ts${auth.isEmpty ? '' : '&$auth'}');
+            '$url/PIC/SELL_app_version_full.txt');
         final fullResp =
             await http.get(fullUri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
         if (fullResp.statusCode == 200) {
@@ -127,7 +127,7 @@ class UpdateService {
       if (remoteText.isEmpty && !fullSupported) {
         final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$url/PIC/SELL_app_version.txt?t=$ts${auth.isEmpty ? '' : '&$auth'}');
+          '$url/PIC/SELL_app_version.txt');
         final response =
             await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
         if (response.statusCode != 200) return '';

@@ -410,7 +410,7 @@ class UsageLogService {
       try {
         final auth = await SellAuthService.instance.query('');
         final req = await client.postUrl(Uri.parse(
-            '$url/index.esp?uploadlog${auth.isEmpty ? '' : '&$auth'}'));
+            '$url/index.esp?uploadlog'));
         req.headers.set('User-Agent', kBrowserUa);
         req.headers.set(
           HttpHeaders.contentTypeHeader,
