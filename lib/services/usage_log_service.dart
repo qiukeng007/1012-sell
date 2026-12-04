@@ -77,9 +77,8 @@ class UsageLogService {
 
   bool _uploading = false;
 
-  /// 「使用扫描」只记本地，不触发上传（上传只发生在第 25 次启动）
-  /// 本次进程内扫码计数：第 25 次扫码上传一次，进程结束重置
-  int _scanCount = 0;
+  /// 「使用扫描」每个进程只记一次，记录后立即上传（与全功能版一致）
+  bool _scanReported = false;
 
   String _mcCache = '';
 
@@ -90,9 +89,6 @@ class UsageLogService {
     } catch (_) {}
     return _mcCache;
   }
-
-  /// 本次进程是否已经上传过（第 25 次扫码后不再上传）
-  bool _uploadDoneThisRun = false;
 
   /// 上报一次使用记录（登录成功=登录，App 冷启动补记=启动）：
   /// 先本地追加一行，再整份上传（失败自动保留待补传）。
@@ -140,13 +136,14 @@ class UsageLogService {
       await _diag('未配置补货服务器地址，记录保留本地，配置后自动补传');
       return '已记录本地，但服务器地址为空';
     }
-    return '已记录本地（第25次启动才上传）';
+    return flushPending(operator: op, serverUrl: svr);
   }
 
-  /// 扫过码：本地补一行「使用扫描」；本次启动第 25 次扫码时上传一次。
+  /// 扫过码：本地补一行「使用扫描」，每个进程只记一次并立即上传。
   Future<void> reportScanUsage() async {
     if (!AppFeatures.enableRemoteUsageReporting) return;
-    _scanCount++;
+    if (_scanReported) return;
+    _scanReported = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       final op = await _loadOperator(prefs);
@@ -184,18 +181,12 @@ class UsageLogService {
     final saved = await _appendLocal(fileBase, line);
       if (!saved) return;
       await _diag('已本地记录：$line');
-      // 本次启动后第 25 次扫码：上传一次，之后本进程不再上传
-      if (_scanCount == 25 && !_uploadDoneThisRun) {
-        _uploadDoneThisRun = true;
-        await flushPending(operator: op, serverUrl: svr, force: true);
-      }
+      await flushPending(operator: op, serverUrl: svr);
     } catch (_) {}
   }
 
   /// 应用启动或登录后调用：把本地各操作员记录整份上传到服务器
-  Future<String> flushPending({String? operator, String? serverUrl, bool force = false}) async {
-    // 只有扫码第 25 次才真正上传（由 reportScanUsage 触发），平时只记本地
-    if (!force) return '本次不上传（扫码第25次才上传）';
+  Future<String> flushPending({String? operator, String? serverUrl}) async {
     if (!AppFeatures.enableRemoteUsageReporting) {
       return '出售版已屏蔽使用记录上传';
     }
