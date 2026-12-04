@@ -43,7 +43,17 @@ class DeviceStatusService {
   static Future<DeviceStatusResult?> _checkSellAuth(String code) async {
     try {
       final uri = Uri.parse('$_base/index.esp?sell_auth&mc=$code');
-      final resp = await http.post(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 8));
+      // 不要发空 body 的 POST：安全软件常把空 POST 判成攻击并封 IP
+      final resp = await http
+          .post(
+            uri,
+            headers: const {
+              'User-Agent': kBrowserUa,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: 'mc=$code',
+          )
+          .timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return null;
       // latin1 逐字节映射，保证 ASCII 前缀不受 GBK 中文影响。
       final text = latin1.decode(resp.bodyBytes, allowInvalid: true).trim();
