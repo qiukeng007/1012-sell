@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../utils/app_host.dart';
+import '../utils/http_ua.dart';
 
 class DeviceStatusResult {
   final bool enabled;
@@ -42,7 +43,7 @@ class DeviceStatusService {
   static Future<DeviceStatusResult?> _checkSellAuth(String code) async {
     try {
       final uri = Uri.parse('$_base/index.esp?sell_auth&mc=$code');
-      final resp = await http.post(uri).timeout(const Duration(seconds: 8));
+      final resp = await http.post(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return null;
       // latin1 逐字节映射，保证 ASCII 前缀不受 GBK 中文影响。
       final text = latin1.decode(resp.bodyBytes, allowInvalid: true).trim();
@@ -64,7 +65,7 @@ class DeviceStatusService {
     try {
       final uri = Uri.parse(
           '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-      final resp = await http.get(uri).timeout(const Duration(seconds: 5));
+      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return const DeviceStatusResult(enabled: true);
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
       final lower = body.toLowerCase();
@@ -113,7 +114,7 @@ class DeviceStatusService {
     try {
       final uri = Uri.parse(
           '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-      final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
       var body = '';
       if (resp.statusCode == 200) {
         body = utf8.decode(resp.bodyBytes, allowMalformed: true);

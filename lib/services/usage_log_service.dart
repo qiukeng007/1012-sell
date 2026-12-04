@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import '../models/store_config.dart';
+import '../utils/http_ua.dart';
 import '../config/app_features.dart';
 import '../utils/app_host.dart';
 import 'license_service.dart';
@@ -407,6 +408,7 @@ class UsageLogService {
         ..connectionTimeout = const Duration(seconds: 8);
       try {
         final req = await client.postUrl(Uri.parse('$url/index.esp?uploadlog'));
+        req.headers.set('User-Agent', kBrowserUa);
         req.headers.set(
           HttpHeaders.contentTypeHeader,
           'multipart/form-data; boundary=$boundary',

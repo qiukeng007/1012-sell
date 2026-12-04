@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'update_service.dart';
+import '../utils/http_ua.dart';
 
 /// 操作员停用状态（服务器 PIC/user_status.txt）
 class UserStatusResult {
@@ -28,7 +29,7 @@ class UserStatusService {
     try {
       final uri = Uri.parse(
           '$url/PIC/SELL_user_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-      final resp = await http.get(uri).timeout(const Duration(seconds: 5));
+      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) {
         return const UserStatusResult(enabled: true);
       }

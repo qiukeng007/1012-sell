@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_host.dart';
+import '../utils/http_ua.dart';
 
 /// 试用期：以「机器码」为准记录首次使用时间。
 ///
@@ -32,7 +33,7 @@ class TrialService {
       try {
         final uri = Uri.parse(
             '$_base/PIC/sell_trial_$code.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-        final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+        final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200) {
           final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
           if (!body.toLowerCase().contains('<html')) {
@@ -85,6 +86,7 @@ class TrialService {
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
       try {
         final req = await client.postUrl(Uri.parse('$_base/index.esp?uploadlog'));
+        req.headers.set('User-Agent', kBrowserUa);
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
         req.contentLength = payload.length;

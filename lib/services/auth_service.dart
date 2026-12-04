@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+
+import '../utils/http_ua.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 系统授权服务
@@ -46,6 +48,7 @@ class AuthService {
       client.connectionTimeout = const Duration(seconds: 5);
       final uri = Uri.parse('$url/PIC/SELL_password.txt');
       final request = await client.getUrl(uri);
+      request.headers.set('User-Agent', kBrowserUa);
       final response = await request.close().timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {
         final body = await response.transform(utf8.decoder).join();

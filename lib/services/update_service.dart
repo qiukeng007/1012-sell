@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/app_features.dart';
 import '../utils/app_host.dart';
+import '../utils/http_ua.dart';
 
 /// APP 版本更新服务
 class UpdateService {
@@ -42,7 +43,7 @@ class UpdateService {
       try {
         final uri = Uri.parse(
             '$base/PIC/SELL_patch_notes.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-        final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+        final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
         if (resp.statusCode != 200) continue;
         final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
         if (body.isEmpty) continue;
@@ -105,7 +106,7 @@ class UpdateService {
       try {
         final fullUri = Uri.parse('$url/PIC/SELL_app_version_full.txt?t=$ts');
         final fullResp =
-            await http.get(fullUri).timeout(const Duration(seconds: 5));
+            await http.get(fullUri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
         if (fullResp.statusCode == 200) {
           fullSupported = true;
           remoteText =
@@ -122,7 +123,7 @@ class UpdateService {
       if (remoteText.isEmpty && !fullSupported) {
         final uri = Uri.parse('$url/PIC/SELL_app_version.txt?t=$ts');
         final response =
-            await http.get(uri).timeout(const Duration(seconds: 5));
+            await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
         if (response.statusCode != 200) return '';
         remoteText = response.body.trim();
       }      final remote = parse(remoteText);
