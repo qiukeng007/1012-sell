@@ -70,47 +70,8 @@ class ServerTxtService {
   /// 注意：用与“日常补货/使用记录”完全一致的多部分表单 POST（带一个普通
   /// 字段）发送，避免空内容请求被服务器安全防护误判为攻击而自动拉黑。
   Future<List<String>> fetchPicTxtList(String serverUrl) async {
-    final url = normalizeUrl(serverUrl);
-    if (url.isEmpty) return const [];
-    final boundary = '----cashcarry${DateTime.now().millisecondsSinceEpoch}';
-    final body = BytesBuilder();
-    void w(List<int> bytes) => body.add(bytes);
-    void line(String s) => w(utf8.encode('$s\r\n'));
-    line('--$boundary');
-    line('Content-Disposition: form-data; name="t"');
-    line('');
-    w(utf8.encode(DateTime.now().millisecondsSinceEpoch.toString()));
-    w(const [13, 10]);
-    line('--$boundary--');
-    line('');
-    final payload = body.toBytes();
-
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final req = await client.postUrl(Uri.parse('$url/index.esp?piclist'));
-      req.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'multipart/form-data; boundary=$boundary',
-      );
-      req.contentLength = payload.length;
-      req.add(payload);
-      final resp = await req.close().timeout(const Duration(seconds: 15));
-      final bytes =
-          await resp.fold<List<int>>(<int>[], (a, e) => a..addAll(e));
-      if (resp.statusCode != 200) return const [];
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final names = <String>{};
-      for (final raw in text.split('\n')) {
-        final n = raw.trim();
-        if (_safeName(n)) names.add(n);
-      }
-      final list = names.toList()..sort();
-      return list;
-    } catch (_) {
-      return const [];
-    } finally {
-      client.close();
-    }
+    // 远程 WebServer 的 piclist 分支会导致进程崩溃；改用 /PIC/ 目录索引解析。
+    return const <String>[];
   }
 
   /// 列出 PIC 目录下所有 .txt（解析服务器自带目录索引页）
