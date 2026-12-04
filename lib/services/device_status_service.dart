@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -116,19 +117,32 @@ class DeviceStatusService {
     }
   }
 
-  /// 自动登记设备：`device_status.txt` 里没有这台设备时，追加一行
-  /// `操作员|机器码|1|启用` 后整份回传。
+  static const String _registeredKey = 'sell_status_registered_mc';
+
+  /// 自动登记设备：状态名单里没有这个机器码时追加
+  /// `操作员|机器码|1|启用`，然后整份回传。
+  ///
+  /// 只在首次登记时写一次；GET 失败或返回异常页时绝不覆盖服务器文件。
   static Future<void> syncRegistry(String operator, String machineCode) async {
     final code = _norm(machineCode);
     if (code.isEmpty) return;
     try {
+      final prefs = await SharedPreferences.getInstance();
+      if ((prefs.getString(_registeredKey) ?? '') == code) return;
+
       final uri = Uri.parse(
           '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
-      final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
-      var body = '';
+      final resp = await http
+          .get(uri, headers: const {'User-Agent': kBrowserUa})
+          .timeout(const Duration(seconds: 6));
+      String body;
       if (resp.statusCode == 200) {
         body = utf8.decode(resp.bodyBytes, allowMalformed: true);
-        if (body.toLowerCase().contains('<html')) body = '';
+        if (body.toLowerCase().contains('<html')) return;
+      } else if (resp.statusCode == 404) {
+        body = '';
+      } else {
+        return;
       }
       final exists = body.split(RegExp(r'\r?\n')).any((line) {
         final parts = line.split('|');
@@ -136,16 +150,21 @@ class DeviceStatusService {
         if (parts.length >= 2) return _norm(parts[0]) == code;
         return false;
       });
-      if (exists) return;
+      if (exists) {
+        await prefs.setString(_registeredKey, code);
+        return;
+      }
       final op = operator.trim().isEmpty ? '未知' : operator.trim();
       final entry = '$op|$code|1|启用';
       final head = body.trimRight();
       final content = '${head.isEmpty ? '' : '$head\r\n'}$entry\r\n';
-      await _uploadText(content);
+      if (await _uploadText(content)) {
+        await prefs.setString(_registeredKey, code);
+      }
     } catch (_) {}
   }
 
-  static Future<void> _uploadText(String text) async {
+  static Future<bool> _uploadText(String text) async {
     try {
       final bytes = utf8.encode(text);
       final boundary = '----cashcarry${DateTime.now().millisecondsSinceEpoch}';
@@ -179,6 +198,9 @@ class DeviceStatusService {
       } finally {
         client.close();
       }
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }
