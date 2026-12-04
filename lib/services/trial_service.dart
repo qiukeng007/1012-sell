@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_host.dart';
 import '../utils/http_ua.dart';
+import 'sell_auth_service.dart';
 
 /// 试用期：以「机器码」为准记录首次使用时间。
 ///
@@ -31,8 +32,9 @@ class TrialService {
 
     if (code.isNotEmpty) {
       try {
+        final auth = await SellAuthService.instance.query('');
         final uri = Uri.parse(
-            '$_base/PIC/sell_trial_$code.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+            '$_base/PIC/sell_trial_$code.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
         final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200) {
           final body = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
@@ -85,7 +87,9 @@ class TrialService {
       final payload = body.toBytes();
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
       try {
-        final req = await client.postUrl(Uri.parse('$_base/index.esp?uploadlog'));
+        final auth = await SellAuthService.instance.query('');
+        final req = await client.postUrl(Uri.parse(
+            '$_base/index.esp?uploadlog${auth.isEmpty ? '' : '&$auth'}'));
         req.headers.set('User-Agent', kBrowserUa);
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');

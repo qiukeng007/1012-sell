@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../utils/http_ua.dart';
+import 'sell_auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 系统授权服务
@@ -46,7 +47,9 @@ class AuthService {
       if (url.isEmpty) return '';
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 5);
-      final uri = Uri.parse('$url/PIC/SELL_password.txt');
+      final auth = await SellAuthService.instance.query('');
+      final uri = Uri.parse(
+          '$url/PIC/SELL_password.txt${auth.isEmpty ? '' : '?$auth'}');
       final request = await client.getUrl(uri);
       request.headers.set('User-Agent', kBrowserUa);
       final response = await request.close().timeout(const Duration(seconds: 4));

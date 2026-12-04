@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'update_service.dart';
 import '../utils/http_ua.dart';
+import 'sell_auth_service.dart';
 
 /// 操作员停用状态（服务器 PIC/user_status.txt）
 class UserStatusResult {
@@ -27,8 +28,9 @@ class UserStatusService {
       return const UserStatusResult(enabled: true);
     }
     try {
+      final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$url/PIC/SELL_user_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+          '$url/PIC/SELL_user_status.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
       final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) {
         return const UserStatusResult(enabled: true);

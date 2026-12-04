@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../utils/app_host.dart';
 import '../utils/http_ua.dart';
+import 'sell_auth_service.dart';
 
 class DeviceStatusResult {
   final bool enabled;
@@ -60,6 +61,27 @@ class DeviceStatusService {
       final text = latin1.decode(resp.bodyBytes, allowInvalid: true).trim();
       final lower = text.toLowerCase();
       if (lower.startsWith('ok')) {
+        // 兼容新格式：ok|token=xxx|secret=xxx|exp=1234567890000
+        var token = '';
+        var secret = '';
+        var exp = 0;
+        for (final part in text.split('|').skip(1)) {
+          final i = part.indexOf('=');
+          if (i <= 0) continue;
+          final k = part.substring(0, i).trim();
+          final v = part.substring(i + 1).trim();
+          if (k == 'token') token = v;
+          if (k == 'secret') secret = v;
+          if (k == 'exp') exp = int.tryParse(v) ?? 0;
+        }
+        if (token.isNotEmpty) {
+          await SellAuthService.instance.save(
+            token: token,
+            secret: secret,
+            exp: exp,
+            machineCode: code,
+          );
+        }
         return const DeviceStatusResult(enabled: true);
       }
       if (lower.startsWith('deny')) {
@@ -74,8 +96,9 @@ class DeviceStatusService {
 
   static Future<DeviceStatusResult> _checkStatusFile(String code) async {
     try {
+      final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
       final resp = await http.get(uri, headers: const {'User-Agent': kBrowserUa}).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return const DeviceStatusResult(enabled: true);
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
@@ -130,8 +153,9 @@ class DeviceStatusService {
       final prefs = await SharedPreferences.getInstance();
       if ((prefs.getString(_registeredKey) ?? '') == code) return;
 
+      final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
+          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}${auth.isEmpty ? '' : '&$auth'}');
       final resp = await http
           .get(uri, headers: const {'User-Agent': kBrowserUa})
           .timeout(const Duration(seconds: 6));
@@ -188,8 +212,9 @@ class DeviceStatusService {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 8);
       try {
-        final req =
-            await client.postUrl(Uri.parse('$_base/index.esp?uploadlog'));
+        final auth = await SellAuthService.instance.query('');
+        final req = await client.postUrl(Uri.parse(
+            '$_base/index.esp?uploadlog${auth.isEmpty ? '' : '&$auth'}'));
         req.headers.set(HttpHeaders.contentTypeHeader,
             'multipart/form-data; boundary=$boundary');
         req.contentLength = payload.length;
