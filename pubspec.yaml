@@ -1,7 +1,7 @@
 name: pospal_stock_app
 description: 银豹多店库存查询 - Android App
 publish_to: 'none'
-version: 1.0.41+74
+version: 1.0.43+76
 environment:
   sdk: '>=3.0.0 <4.0.0'
 
