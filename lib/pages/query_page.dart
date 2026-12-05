@@ -33,7 +33,7 @@ import '../widgets/printer_widgets.dart';
 import '../widgets/transfer_store_card.dart';
 import '../models/printer_config.dart';
 import '../services/print_service.dart';
-import '../widgets/scanner_view.dart'; 'batch_label_print_page.dart';
+import '../widgets/scanner_view.dart';
 import '../widgets/store_card.dart';
 import '../utils/constants.dart';
 import '../config/app_features.dart';
@@ -3302,26 +3302,6 @@ class _QueryPageState extends State<QueryPage>
                         '查询多店',
                         style: TextStyle(fontSize: 16),
                       ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 42,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => BatchLabelPrintPage(
-                        queryService: widget.queryService,
-                        configs: widget.configs,
-                        printerConfigs: widget.printerConfigs,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.print, size: 18),
-                label: const Text('批量打印价签'),
               ),
             ),
           ],
