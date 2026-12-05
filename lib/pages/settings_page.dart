@@ -3136,7 +3136,7 @@ class _SettingsPageState extends State<SettingsPage>
 
   Widget _buildVersionInfo() {
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: SizedBox(
         width: double.infinity,
         child: OutlinedButton.icon(
@@ -3171,7 +3171,25 @@ class _SettingsPageState extends State<SettingsPage>
             children: [
               SelectableText('当前版本：$_appVersion'),
               const SizedBox(height: 8),
-              const SelectableText('作者微信：qiu99252057'),
+              Row(
+                children: [
+                  const SelectableText('作者微信：qiu99252057'),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: '复制微信号',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.copy, size: 16),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                          const ClipboardData(text: 'qiu99252057'));
+                      if (ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('微信号已复制')));
+                      }
+                    },
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               const Text('更新说明：',
                   style: TextStyle(fontWeight: FontWeight.w600)),
@@ -3181,18 +3199,6 @@ class _SettingsPageState extends State<SettingsPage>
           ),
         ),
         actions: [
-          TextButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(
-                  const ClipboardData(text: 'qiu99252057'));
-              if (ctx.mounted) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('微信号已复制')));
-              }
-            },
-            icon: const Icon(Icons.copy, size: 16),
-            label: const Text('复制微信号'),
-          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('关闭'),
