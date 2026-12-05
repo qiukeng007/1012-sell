@@ -58,7 +58,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                   child: Column(
                     children: [
                       _switchTile(
-                        icon: Icons.lock_outline,
+                        emoji: '🔒',
                         title: '锁定配置',
                         subtitle: '开启后配置页所有输入框和开关都不能修改（管理员入口仍可用）',
                         value: _svc.lockConfig,
@@ -68,7 +68,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                         },
                       ),
                       const Divider(height: 1),                      _switchTile(
-                        icon: Icons.drive_file_rename_outline,
+                        emoji: '✏️',
                         title: '商品名称修改',
                         subtitle: '双击商品名称可改名并同步到门店',
                         value: _svc.allowProductName,
@@ -79,7 +79,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.business,
+                        emoji: '🏢',
                         title: '供货商修改',
                         subtitle: '点击供货商可更换并同步到门店',
                         value: _svc.allowSupplier,
@@ -90,7 +90,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.scale,
+                        emoji: '📏',
                         title: '单位修改',
                         subtitle: '双击单位可从门店已有单位里更换',
                         value: _svc.allowUnit,
@@ -101,7 +101,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.category,
+                        emoji: '🗂️',
                         title: '分类修改',
                         subtitle: '点击分类可从当前门店已有分类里更换并同步',
                         value: _svc.allowCategory,
@@ -112,7 +112,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.inventory_2,
+                        emoji: '📦',
                         title: '库存修改',
                         subtitle: '允许双击库存改数量、点击卡片调货',
                         value: _svc.allowStock,
@@ -123,7 +123,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.swap_horiz,
+                        emoji: '🔄',
                         title: '调货功能',
                         subtitle: '关闭后首页不能点卡片调货，只能双击改库存',
                         value: _svc.allowTransfer,
@@ -134,7 +134,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.monetization_on,
+                        emoji: '💰',
                         title: '价格修改',
                         subtitle: '双击售价 / 进价可改价并同步到门店',
                         value: _svc.allowPrice,
@@ -145,7 +145,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.visibility_off,
+                        emoji: '🙈',
                         title: '屏蔽进价',
                         subtitle: '关闭后商品信息卡不显示进价，也不能双击修改',
                         value: _svc.allowBuyPrice,
@@ -157,7 +157,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
 
                       const Divider(height: 1),
                       _switchTile(
-                        icon: Icons.qr_code_2,
+                        emoji: '🔳',
                         title: '扩展条码增加',
                         subtitle: '点条码旁的「+」可增加扩展条码并同步到门店',
                         value: _svc.allowExtBarcode,
@@ -175,7 +175,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   }
 
   Widget _switchTile({
-    required IconData icon,
+    required String emoji,
     required String title,
     required String subtitle,
     required bool value,
@@ -184,7 +184,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     return SwitchListTile(
       value: value,
       onChanged: onChanged,
-      secondary: Icon(icon, size: 20, color: AppConstants.primaryColor),
+      secondary: Text(emoji, style: const TextStyle(fontSize: 18)),
       title: Text(title, style: const TextStyle(fontSize: 14)),
       subtitle: Text(subtitle,
           style: const TextStyle(
