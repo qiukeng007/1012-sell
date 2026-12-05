@@ -2626,7 +2626,7 @@ class _QueryPageState extends State<QueryPage>
       padding: const EdgeInsets.only(top: 4),
       child: Row(
         children: [
-          if (buyPrice != null) ...[
+          if (buyPrice != null && AdvancedSettingsService.instance.allowBuyPrice) ...[
             GestureDetector(
               onDoubleTap: AdvancedSettingsService.instance.allowPrice
                   ? () => _showPriceEditor(data, isBuy: true)

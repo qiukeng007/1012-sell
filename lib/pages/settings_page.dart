@@ -17,7 +17,7 @@ import '../services/session_manager.dart';
 import '../services/query_logger.dart';
 import '../services/keepalive_logger.dart';
 import '../services/foreground_service.dart';
-import '../services/usage_log_service.dart';
+import '../services/usage_log_service.dart'; '../services/update_service.dart';
 import '../services/mode_service.dart';
 import '../widgets/license_info_card.dart';
 import '../widgets/operator_barcode_card.dart';
@@ -564,7 +564,8 @@ class _SettingsPageState extends State<SettingsPage>
     // 网页登录页已报成功时，以「确实拿到 Cookie」为准。
     // 之前会再做一次页面校验，部分门店 Product/Manage 结构不同会被误判成未登录。
     final ck = await widget.sessionManager.getCookie(storeKey);
-    final valid = (ok == true && (ck ?? '').isNotEmpty) ||
+    // 对齐工号登录：必须用 /Product/Manage 实际校验 Cookie，不能只看网页返回成功
+    final valid = (ck ?? '').isNotEmpty &&
         await widget.sessionManager.isCookieValid(storeKey, baseUrl);
     setState(() {
       _loginProgresses.remove(storeKey);
@@ -677,6 +678,21 @@ class _SettingsPageState extends State<SettingsPage>
       ),
     );
     if (ok == true && mounted) {
+      // 对齐工号登录：网页报成功不代表会话有效，必须实际校验 Cookie
+      final ck = await widget.sessionManager.getCookie(masterKey);
+      final valid = (ck ?? '').isNotEmpty &&
+          await widget.sessionManager.isCookieValid(masterKey, baseUrl);
+      if (!valid) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('登录未生效：会话无效，请重新登录'),
+              backgroundColor: AppConstants.errorColor,
+            ),
+          );
+        }
+        return;
+      }
       final prefs = await SharedPreferences.getInstance();
       final now = _formatNowText();
       await prefs.setString('master_login_time', now);
@@ -3121,9 +3137,52 @@ class _SettingsPageState extends State<SettingsPage>
     return Center(
       child: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 24),
-        child: Text('当前版本: $_appVersion',
-            style: const TextStyle(
-                fontSize: 12, color: AppConstants.textSecondary)),
+        child: OutlinedButton.icon(
+          onPressed: _showAboutVersion,
+          icon: const Icon(Icons.info_outline, size: 16),
+          label: const Text('关于版本'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppConstants.textSecondary,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAboutVersion() async {
+    if (!mounted) return;
+    String notes = '';
+    try {
+      notes = await UpdateService().fetchPatchNotes();
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('关于版本'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText('当前版本：$_appVersion'),
+              const SizedBox(height: 8),
+              const SelectableText('作者微信：qiu99252057'),
+              const SizedBox(height: 12),
+              const Text('更新说明：',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              SelectableText(notes.isEmpty ? '暂无更新说明' : notes),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }

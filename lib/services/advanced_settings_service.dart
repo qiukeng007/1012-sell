@@ -21,6 +21,7 @@ class AdvancedSettingsService extends ChangeNotifier {
   static const _keyLock = 'adv_lock_config';
   static const _keyPrice = 'adv_allow_price';
   static const _keyExtBarcode = 'adv_allow_ext_barcode';
+  static const _keyBuyPrice = 'adv_allow_buy_price';
 
   bool _loaded = false;
   bool _allowProductName = true;
@@ -32,6 +33,7 @@ class AdvancedSettingsService extends ChangeNotifier {
   bool _lockConfig = false;
   bool _allowPrice = true;
   bool _allowExtBarcode = true;
+  bool _allowBuyPrice = true;
 
   bool get loaded => _loaded;
   bool get allowProductName => _allowProductName;
@@ -48,6 +50,9 @@ class AdvancedSettingsService extends ChangeNotifier {
   bool get allowPrice => _allowPrice;
   bool get allowExtBarcode => _allowExtBarcode;
 
+  /// 是否显示/允许修改进价（关闭后商品卡不显示进价）
+  bool get allowBuyPrice => _allowBuyPrice;
+
   Future<void> ensureLoaded() async {
     if (_loaded) return;
     final prefs = await SharedPreferences.getInstance();
@@ -60,6 +65,7 @@ class AdvancedSettingsService extends ChangeNotifier {
     _lockConfig = prefs.getBool(_keyLock) ?? false;
     _allowPrice = prefs.getBool(_keyPrice) ?? true;
     _allowExtBarcode = prefs.getBool(_keyExtBarcode) ?? true;
+    _allowBuyPrice = prefs.getBool(_keyBuyPrice) ?? true;
     _loaded = true;
   }
 
@@ -124,6 +130,14 @@ class AdvancedSettingsService extends ChangeNotifier {
     _loaded = true;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyPrice, value);
+    notifyListeners();
+  }
+
+  Future<void> setAllowBuyPrice(bool value) async {
+    _allowBuyPrice = value;
+    _loaded = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyBuyPrice, value);
     notifyListeners();
   }
 

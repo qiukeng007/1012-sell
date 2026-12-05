@@ -145,6 +145,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       ),
                       const Divider(height: 1),
                       _switchTile(
+                        icon: Icons.visibility_off,
+                        title: '屏蔽进价',
+                        subtitle: '关闭后商品信息卡不显示进价，也不能双击修改',
+                        value: _svc.allowBuyPrice,
+                        onChanged: (v) async {
+                          await _svc.setAllowBuyPrice(v);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+
+                      const Divider(height: 1),
+                      _switchTile(
                         icon: Icons.qr_code_2,
                         title: '扩展条码增加',
                         subtitle: '点条码旁的「+」可增加扩展条码并同步到门店',

@@ -784,7 +784,7 @@ class _HomePageState extends State<HomePage>
           content: Text(
             '当前版本 $versionName（内部版本 $currentInternal）\n'
             '服务器最新版本 $newVer。\n\n'
-            '旧版本已停止使用，请联系作者获取新版本后再打开。',
+            '旧版本已停止使用，请联系作者获取新版本后再打开。\n\n作者微信：qiu99252057',
             style: const TextStyle(fontSize: 14),
           ),
           actions: [
