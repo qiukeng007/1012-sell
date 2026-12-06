@@ -3156,8 +3156,20 @@ class _SettingsPageState extends State<SettingsPage>
   Future<void> _showAboutVersion() async {
     if (!mounted) return;
     String notes = '';
+    String newVer = '';
+    bool patchAvailable = false;
     try {
       notes = await UpdateService().fetchPatchNotes();
+    } catch (_) {}
+    try {
+      newVer = await UpdateService().checkUpdate('');
+    } catch (_) {}
+    try {
+      final updater = ShorebirdUpdater();
+      if (updater.isAvailable) {
+        patchAvailable =
+            await updater.checkForUpdate() == UpdateStatus.outdated;
+      }
     } catch (_) {}
     if (!mounted) return;
     await showDialog<void>(
@@ -3199,6 +3211,24 @@ class _SettingsPageState extends State<SettingsPage>
           ),
         ),
         actions: [
+          if (patchAvailable)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _applyPatchAndRestart();
+              },
+              icon: const Icon(Icons.system_update, size: 16),
+              label: const Text('发现新版本，点击更新重启'),
+            )
+          else if (newVer.isNotEmpty)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                UpdateService().openDownloadPage();
+              },
+              icon: const Icon(Icons.download, size: 16),
+              label: Text('发现新版本 $newVer，点击下载'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('关闭'),
@@ -3206,6 +3236,24 @@ class _SettingsPageState extends State<SettingsPage>
         ],
       ),
     );
+  }
+
+  Future<void> _applyPatchAndRestart() async {
+    try {
+      final updater = ShorebirdUpdater();
+      if (await updater.checkForUpdate() == UpdateStatus.outdated) {
+        await updater.update();
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('更新完成，正在重启…')));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      exit(0);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('更新失败：$e')));
+    }
   }
 
   Widget _buildSaveButton() {
