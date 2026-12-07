@@ -155,15 +155,19 @@ class DeviceStatusService {
       final info = await PackageInfo.fromPlatform();
       var v = info.version.trim();
       if (v.isEmpty) v = info.buildNumber.trim();
-      try {
-        final updater = ShorebirdUpdater();
-        if (updater.isAvailable) {
-          final patch = await updater.readCurrentPatch();
-          if (patch != null) {
-            v = '$v.${patch.number.toString().padLeft(2, '0')}';
+      // 补丁号可能延迟可用：最多重试 3 次，避免写进旧的 buildNumber
+      for (var i = 0; i < 3; i++) {
+        try {
+          final updater = ShorebirdUpdater();
+          if (updater.isAvailable) {
+            final patch = await updater.readCurrentPatch();
+            if (patch != null) {
+              return '$v.${patch.number.toString().padLeft(2, '0')}';
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
       return v.isEmpty ? '未知' : v;
     } catch (_) {
       return '未知';

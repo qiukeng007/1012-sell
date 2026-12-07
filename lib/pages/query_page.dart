@@ -660,9 +660,10 @@ class _QueryPageState extends State<QueryPage>
           // 仅工号登录可自动重登；账号密码/微信扫码登录无工号 → 提示去设置页手动重登
           final reloginable = expiredConfigs
               .where((c) =>
-                  c.loginMethod != 'account' &&
-                  c.cashierJobNumber.isNotEmpty &&
-                  c.password.isNotEmpty)
+                  c.password.isNotEmpty &&
+                  (c.loginMethod == 'account'
+                      ? c.account.isNotEmpty
+                      : c.cashierJobNumber.isNotEmpty))
               .toList();
           if (reloginable.isEmpty) {
             setState(() => _elapsedText = '登录已失效');
@@ -676,8 +677,9 @@ class _QueryPageState extends State<QueryPage>
             setState(() => _elapsedText = '正在重新登录…');
             _showBanner('$reloginNames 登录过期，正在重新登录…');
             // 仅重登过期的门店
-            await Future.wait(reloginable
-                .map((c) => widget.loginService.login(c).catchError((_) {})));
+            await Future.wait(reloginable.map((c) => widget.loginService
+                .login(c, useEmployee: c.loginMethod != 'account')
+                .catchError((_) {})));
             reLoginMs = DateTime.now().difference(reloginStart).inMilliseconds;
             // 重新查询
             if (mounted) {
