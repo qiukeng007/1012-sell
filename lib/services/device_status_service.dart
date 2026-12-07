@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../utils/app_host.dart';
 import '../utils/http_ua.dart';
@@ -148,6 +149,18 @@ class DeviceStatusService {
   /// `操作员|机器码|1|启用`，然后整份回传。
   ///
   /// 只在首次登记时写一次；GET 失败或返回异常页时绝不覆盖服务器文件。
+  static Future<String> _appVersionLabel() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final v = info.version.trim();
+      final b = info.buildNumber.trim();
+      if (v.isEmpty) return b.isEmpty ? '未知' : b;
+      return b.isEmpty ? v : '$v.$b';
+    } catch (_) {
+      return '未知';
+    }
+  }
+
   static Future<void> syncRegistry(String operator, String machineCode) async {
     final code = _norm(machineCode);
     if (code.isEmpty) return;
@@ -181,7 +194,8 @@ class DeviceStatusService {
         return;
       }
       final op = operator.trim().isEmpty ? '未知' : operator.trim();
-      final entry = '$op|$code|1|启用';
+      final ver = await _appVersionLabel();
+      final entry = '$op|$code|1|$ver|启用';
       final head = body.trimRight();
       final content = '${head.isEmpty ? '' : '$head\r\n'}$entry\r\n';
       if (await _uploadText(content)) {

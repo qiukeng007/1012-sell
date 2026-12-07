@@ -552,9 +552,27 @@ class _WechatLoginPageState extends State<WechatLoginPage> {
       // HTTP 验证可能因 Cookie 同步延迟而失败，但页面其实已登录）
       var stores = await _extractStores(finalCk);
 
-      if (!valid && stores.isEmpty) {
-        await _diag('验证未通过且页面无门店数据，等待扫码…');
-        if (manual) _showError('未检测到有效登录，请用微信完成扫码后重试');
+      // 首次登录 Cookie 可能延迟生效：再重试几次验证，仍失败就判定失败；
+      // 不能只凭页面出现门店就显示登录成功（会出现“显示成功、实际查询未登录”）
+      if (!valid) {
+        for (int i = 0; i < 3 && !valid; i++) {
+          await Future.delayed(const Duration(seconds: 1));
+          if (!mounted) return;
+          final fresh = await _extractCookies();
+          if (fresh == null || fresh.isEmpty) continue;
+          finalCk = fresh;
+          valid = await StoreSyncService.validateCookie(
+            baseUrl: _norm(widget.baseUrl),
+            cookie: fresh,
+          );
+          if (valid) {
+            await _diag('Cookie 延迟生效，第 ${i + 1} 次验证通过');
+          }
+        }
+      }
+      if (!valid) {
+        await _diag('会话验证未通过，判定登录失败');
+        if (manual) _showError('登录未生效，请重新输入账号密码');
         return;
       }
 

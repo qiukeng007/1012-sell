@@ -5366,11 +5366,10 @@ class _QueryPageState extends State<QueryPage>
     if (!mounted) return;
     final v = (scanned ?? '').trim();
     if (v.isEmpty) return;
-    final cur = controller.text.trim();
-    final next = cur.isEmpty ? v : '$cur,$v';
-    controller.text = next;
+    // 重新扫码时直接覆盖旧内容，避免上一次错误的条码残留在输入框里
+    controller.text = v;
     controller.selection =
-        TextSelection.fromPosition(TextPosition(offset: next.length));
+        TextSelection.fromPosition(TextPosition(offset: v.length));
   }
 
   /// 收集所有输入框里的扩展条码：空行=不要了；自动去重。
