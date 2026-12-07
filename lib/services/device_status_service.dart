@@ -145,6 +145,7 @@ class DeviceStatusService {
   }
 
   static const String _registeredKey = 'sell_status_registered_mc';
+  static const String _lastVerKey = 'sell_status_last_ver';
 
   /// 自动登记设备：状态名单里没有这个机器码时追加
   /// `操作员|机器码|1|启用`，然后整份回传。
@@ -155,19 +156,29 @@ class DeviceStatusService {
       final info = await PackageInfo.fromPlatform();
       var v = info.version.trim();
       if (v.isEmpty) v = info.buildNumber.trim();
-      // 补丁号可能延迟可用：最多重试 3 次，避免写进旧的 buildNumber
-      for (var i = 0; i < 3; i++) {
-        try {
-          final updater = ShorebirdUpdater();
-          if (updater.isAvailable) {
-            final patch = await updater.readCurrentPatch();
-            if (patch != null) {
-              return '$v.${patch.number.toString().padLeft(2, '0')}';
-            }
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString(_lastVerKey) ?? '').trim();
+      int? bestPatch;
+      try {
+        final updater = ShorebirdUpdater();
+        if (updater.isAvailable) {
+          // 取「当前已安装」和「已下载待重启」里较大的补丁号，
+          // 保证刚更新完、还没重启时也能写入最新版本。
+          final current = await updater.readCurrentPatch();
+          final next = await updater.readNextPatch();
+          if (current != null) bestPatch = current.number;
+          if (next != null && (bestPatch == null || next.number > bestPatch)) {
+            bestPatch = next.number;
           }
-        } catch (_) {}
-        await Future.delayed(const Duration(milliseconds: 300));
+        }
+      } catch (_) {}
+      if (bestPatch != null) {
+        final label = '$v.${bestPatch.toString().padLeft(2, '0')}';
+        await prefs.setString(_lastVerKey, label);
+        return label;
       }
+      // 补丁号暂时读不到时，沿用上一次写过的版本号，避免把文件里的版本写回旧值
+      if (saved.isNotEmpty) return saved;
       return v.isEmpty ? '未知' : v;
     } catch (_) {
       return '未知';
@@ -208,9 +219,15 @@ class DeviceStatusService {
         }
       }
       // 已经是新格式：用户名|机器码|1|版本号|启用
+      // 版本升级后必须重写本机这一行，否则文件里永远停在旧版本。
       if (ourLine != null && ourLine.split('|').length >= 5) {
-        await prefs.setString(_registeredKey, mark);
-        return;
+        final old = ourLine.split('|');
+        final oldVer = old[3].trim();
+        final oldOp = old[0].trim();
+        if (oldVer == ver && oldOp == operator.trim()) {
+          await prefs.setString(_registeredKey, mark);
+          return;
+        }
       }
       final op = operator.trim().isEmpty ? '未知' : operator.trim();
       final entry = '$op|$code|1|$ver|启用';
