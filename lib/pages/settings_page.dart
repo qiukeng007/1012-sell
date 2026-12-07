@@ -367,15 +367,24 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<void> _checkLoginStatuses() async {
-    for (final config in _configs) {
-      final isValid = await widget.sessionManager.isCookieValid(
-        config.storeKey,
-        config.baseUrl,
-      );
-      setState(() {
-        _loginStatuses[config.storeKey] =
-            isValid ? LoginStatus.loggedIn : LoginStatus.notLoggedIn;
-      });
+    // 首次启动时自动登录可能还没完成：多检查几轮，登录成功后按钮能自动变成已登录
+    for (var round = 0; round < 3; round++) {
+      var allValid = true;
+      for (final config in _configs) {
+        final isValid = await widget.sessionManager.isCookieValid(
+          config.storeKey,
+          config.baseUrl,
+        );
+        if (!isValid) allValid = false;
+        if (mounted) {
+          setState(() {
+            _loginStatuses[config.storeKey] =
+                isValid ? LoginStatus.loggedIn : LoginStatus.notLoggedIn;
+          });
+        }
+      }
+      if (allValid || round >= 2) return;
+      await Future.delayed(const Duration(seconds: 2));
     }
   }
 
