@@ -36,8 +36,13 @@ class ServerRecoveryService {
           .get(Uri.parse('${UpdateService.fixedServer}/PIC/'))
           .timeout(const Duration(seconds: 6));
       final online = resp.statusCode == 200;
-      if (online && !_lastOnline) {
-        await UsageLogService.instance.flushPending();
+      if (online) {
+        // 不只看“离线→在线”切换：只要有上次失败的待补传标记，
+        // 每次探测成功都继续重试，短暂断线也能自动补上，无需重启。
+        final pending = await UsageLogService.instance.hasPendingFlush();
+        if (!_lastOnline || pending) {
+          await UsageLogService.instance.flushPending();
+        }
       }
       _lastOnline = online;
     } catch (_) {

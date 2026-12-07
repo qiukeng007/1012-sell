@@ -62,6 +62,7 @@ class UsageLogService {
   static const String _prefsKeyLegacy = 'restock_config';
   static const String _logDirName = 'usage_log';
   static const String _diagKey = 'usage_log_diag';
+  static const String _pendingKey = 'usage_pending_flush';
   static const int _maxDiag = 100;
 
 
@@ -105,6 +106,7 @@ class UsageLogService {
     String loginMethod = 'job',
   }) async {
     if (!AppFeatures.enableRemoteUsageReporting) {
+      await _setPending(false);
       return '出售版已屏蔽使用记录上传';
     }
     final prefs = await SharedPreferences.getInstance();
@@ -199,6 +201,7 @@ class UsageLogService {
     // 固定地址：不管前台配了什么，使用记录一律传到这个域名
     final svr = _fixedServerUrl;
     if (svr.isEmpty) {
+      await _setPending(false);
       await _diag('补传跳过：服务器地址为空');
       return '服务器地址为空，未上传';
     }
@@ -206,6 +209,7 @@ class UsageLogService {
     try {
       final dir = await _logDir();
       if (!await dir.exists()) {
+        await _setPending(false);
         await _diag('补传跳过：本地无记录文件（尚未登录过）');
         return '本地无记录文件';
       }
@@ -224,6 +228,7 @@ class UsageLogService {
         if (name.isEmpty) continue;
         final err = await _upload(svr, name);
         if (err != null) {
+          await _setPending(true);
           await _diag('上传 $name.txt 失败：$err（保留本地，下次自动补传）');
           return '上传失败：$err';
         }
@@ -235,13 +240,34 @@ class UsageLogService {
         }
       }
       await _diag('本次补传完成，共 ${files.length} 个文件');
+      await _setPending(false);
       return '上传成功（${files.length} 个文件）';
+    } catch (_) {
+      await _setPending(true);
+      return '上传失败（网络异常，已保留本地待补传）';
     } finally {
       _uploading = false;
     }
   }
 
   /// 记录一条调试日志（持久化到 SharedPreferences，供配置页查看）
+  /// 是否有“上次上传失败、等待补传”的记录（持久化，重启后仍保留）。
+  Future<bool> hasPendingFlush() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_pendingKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _setPending(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_pendingKey, value);
+    } catch (_) {}
+  }
+
   Future<void> _diag(String msg) async {
     try {
       final prefs = await SharedPreferences.getInstance();
