@@ -166,11 +166,12 @@ class DeviceStatusService {
     if (code.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if ((prefs.getString(_registeredKey) ?? '') == code) return;
+      // v2 标记：旧设备升级后会重新登记一次，把旧格式改写成新格式
+      final mark = 'v2|$code';
+      if ((prefs.getString(_registeredKey) ?? '') == mark) return;
 
-      final auth = await SellAuthService.instance.query('');
       final uri = Uri.parse(
-          '$_base/PIC/SELL_status.txt');
+          '$_base/PIC/SELL_status.txt?t=${DateTime.now().millisecondsSinceEpoch}');
       final resp = await http
           .get(uri, headers: await SellAuthService.instance.headersWithUa())
           .timeout(const Duration(seconds: 6));
@@ -183,23 +184,36 @@ class DeviceStatusService {
       } else {
         return;
       }
-      final exists = body.split(RegExp(r'\r?\n')).any((line) {
+      final lines = body.split(RegExp(r'\r?\n'));
+      String? ourLine;
+      for (final line in lines) {
         final parts = line.split('|');
-        if (parts.length >= 4) return _norm(parts[1]) == code;
-        if (parts.length >= 2) return _norm(parts[0]) == code;
-        return false;
-      });
-      if (exists) {
-        await prefs.setString(_registeredKey, code);
+        if (parts.length >= 4 && _norm(parts[1]) == code) {
+          ourLine = line;
+          break;
+        }
+      }
+      // 已经是新格式：用户名|机器码|1|版本号|启用
+      if (ourLine != null && ourLine.split('|').length >= 5) {
+        await prefs.setString(_registeredKey, mark);
         return;
       }
       final op = operator.trim().isEmpty ? '未知' : operator.trim();
       final ver = await _appVersionLabel();
       final entry = '$op|$code|1|$ver|启用';
-      final head = body.trimRight();
-      final content = '${head.isEmpty ? '' : '$head\r\n'}$entry\r\n';
+      String content;
+      if (ourLine != null) {
+        // 旧格式：删掉本机旧行，用新格式替换
+        final kept = lines
+            .where((l) => l.trim().isNotEmpty && l != ourLine)
+            .join('\r\n');
+        content = '${kept.isEmpty ? '' : '$kept\r\n'}$entry\r\n';
+      } else {
+        final head = body.trimRight();
+        content = '${head.isEmpty ? '' : '$head\r\n'}$entry\r\n';
+      }
       if (await _uploadText(content)) {
-        await prefs.setString(_registeredKey, code);
+        await prefs.setString(_registeredKey, mark);
       }
     } catch (_) {}
   }
