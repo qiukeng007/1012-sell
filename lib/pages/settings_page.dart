@@ -3155,9 +3155,87 @@ class _SettingsPageState extends State<SettingsPage>
 
   Future<void> _showAboutVersion() async {
     if (!mounted) return;
+    // 先立即弹窗，更新检查放到 FutureBuilder 里异步加载，避免点击后卡住
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => FutureBuilder<({String notes, String newVer, bool patch})>(
+        future: _loadUpdateInfo(),
+        builder: (ctx, snap) {
+          final info = snap.data;
+          final loading = snap.connectionState != ConnectionState.done;
+          final notes = info?.notes ?? '';
+          return AlertDialog(
+            title: const Text('关于版本'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText('当前版本：$_appVersion'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const SelectableText('作者微信：qiu99252057'),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: '复制微信号',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.copy, size: 16),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                              const ClipboardData(text: 'qiu99252057'));
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(content: Text('微信号已复制')));
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('更新说明：',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  SelectableText(notes.isEmpty
+                      ? (loading ? '正在加载…' : '暂无更新说明')
+                      : notes),
+                ],
+              ),
+            ),
+            actions: [
+              if (info?.patch == true)
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _applyPatchAndRestart();
+                  },
+                  icon: const Icon(Icons.system_update, size: 16),
+                  label: const Text('发现新版本，点击更新重启'),
+                )
+              else if (info != null && info.newVer.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    UpdateService().openDownloadPage();
+                  },
+                  icon: const Icon(Icons.download, size: 16),
+                  label: Text('发现新版本 ${info.newVer}，点击下载'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<({String notes, String newVer, bool patch})> _loadUpdateInfo() async {
     String notes = '';
     String newVer = '';
-    bool patchAvailable = false;
+    bool patch = false;
     try {
       notes = await UpdateService().fetchPatchNotes();
     } catch (_) {}
@@ -3167,75 +3245,10 @@ class _SettingsPageState extends State<SettingsPage>
     try {
       final updater = ShorebirdUpdater();
       if (updater.isAvailable) {
-        patchAvailable =
-            await updater.checkForUpdate() == UpdateStatus.outdated;
+        patch = await updater.checkForUpdate() == UpdateStatus.outdated;
       }
     } catch (_) {}
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('关于版本'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SelectableText('当前版本：$_appVersion'),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const SelectableText('作者微信：qiu99252057'),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: '复制微信号',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.copy, size: 16),
-                    onPressed: () async {
-                      await Clipboard.setData(
-                          const ClipboardData(text: 'qiu99252057'));
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('微信号已复制')));
-                      }
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text('更新说明：',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              SelectableText(notes.isEmpty ? '暂无更新说明' : notes),
-            ],
-          ),
-        ),
-        actions: [
-          if (patchAvailable)
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _applyPatchAndRestart();
-              },
-              icon: const Icon(Icons.system_update, size: 16),
-              label: const Text('发现新版本，点击更新重启'),
-            )
-          else if (newVer.isNotEmpty)
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                UpdateService().openDownloadPage();
-              },
-              icon: const Icon(Icons.download, size: 16),
-              label: Text('发现新版本 $newVer，点击下载'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
+    return (notes: notes, newVer: newVer, patch: patch);
   }
 
   Future<void> _applyPatchAndRestart() async {
