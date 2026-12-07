@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
 
 import '../utils/app_host.dart';
 import '../utils/http_ua.dart';
@@ -152,10 +153,18 @@ class DeviceStatusService {
   static Future<String> _appVersionLabel() async {
     try {
       final info = await PackageInfo.fromPlatform();
-      final v = info.version.trim();
-      final b = info.buildNumber.trim();
-      if (v.isEmpty) return b.isEmpty ? '未知' : b;
-      return b.isEmpty ? v : '$v.$b';
+      var v = info.version.trim();
+      if (v.isEmpty) v = info.buildNumber.trim();
+      try {
+        final updater = ShorebirdUpdater();
+        if (updater.isAvailable) {
+          final patch = await updater.readCurrentPatch();
+          if (patch != null) {
+            v = '$v.${patch.number.toString().padLeft(2, '0')}';
+          }
+        }
+      } catch (_) {}
+      return v.isEmpty ? '未知' : v;
     } catch (_) {
       return '未知';
     }
@@ -167,7 +176,8 @@ class DeviceStatusService {
     try {
       final prefs = await SharedPreferences.getInstance();
       // v2 标记：旧设备升级后会重新登记一次，把旧格式改写成新格式
-      final mark = 'v2|$code';
+      final ver = await _appVersionLabel();
+      final mark = 'v2|$code|$ver';
       if ((prefs.getString(_registeredKey) ?? '') == mark) return;
 
       final uri = Uri.parse(
@@ -199,7 +209,6 @@ class DeviceStatusService {
         return;
       }
       final op = operator.trim().isEmpty ? '未知' : operator.trim();
-      final ver = await _appVersionLabel();
       final entry = '$op|$code|1|$ver|启用';
       String content;
       if (ourLine != null) {
