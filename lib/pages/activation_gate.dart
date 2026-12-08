@@ -11,6 +11,7 @@ import '../services/trial_service.dart';
 import '../services/device_status_service.dart';
 import '../services/usage_log_service.dart';
 import '../utils/constants.dart';
+import '../widgets/app_blocked_screen.dart';
 
 /// 出售版启动门禁：未激活时只能看到注册对话框。
 class ActivationGate extends StatefulWidget {
@@ -33,7 +34,6 @@ class _ActivationGateState extends State<ActivationGate> {
   String _machineCode = '';
   String _error = '';
   bool _blocked = false;
-  String _blockedReason = '';
   bool _trialActive = false;
   int _trialDaysLeft = 0;
 
@@ -64,12 +64,10 @@ class _ActivationGateState extends State<ActivationGate> {
     // 机器码 + 后台停用检查
     var machineCode = '';
     var blocked = false;
-    var blockedReason = '';
     try {
       machineCode = await LicenseService.instance.getMachineCode();
       final st = await DeviceStatusService.check(machineCode);
       blocked = !st.enabled;
-      blockedReason = st.reason;
     } catch (_) {}
 
     // 试用期以「机器码」为准：服务器有记录就用服务器的（卸载重装不重置）
@@ -95,7 +93,6 @@ class _ActivationGateState extends State<ActivationGate> {
       _operatorCtrl.text = operator;
       _machineCode = machineCode;
       _blocked = blocked;
-      _blockedReason = blockedReason;
       _trialActive = trialActive && !active;
       _trialDaysLeft = trialLeft;
       // 试用期内直接进入 App，不弹注册；到期后才强制注册
@@ -278,45 +275,7 @@ class _ActivationGateState extends State<ActivationGate> {
   }
 
   Widget _buildBlocked() {
-    return Scaffold(
-      backgroundColor: AppConstants.primaryColor,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.block, color: Colors.white, size: 48),
-                const SizedBox(height: 12),
-                const Text('本机已被停用',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                SelectableText(
-                  _blockedReason.isEmpty ? '请联系销售方开通' : _blockedReason,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                SelectableText(_machineCode,
-                    style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 11,
-                        fontFamily: 'monospace')),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => SystemNavigator.pop(),
-                  child: const Text('退出'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return AppBlockedScreen(machineCode: _machineCode);
   }
 
   @override
