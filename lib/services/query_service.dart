@@ -247,6 +247,8 @@ class QueryService {
         }
 
         // 不满一页 = 没有下一页
+        // 已经命中精确条码：不用再往后翻页，避免关键字命中很多时一页页慢慢拉
+        if (pageProducts.any((p) => rowMatchesCode(p, code))) break;
         if (pageProducts.length < pageSize) break;
         // 服务器忽略 pageIndex 时会一直返回第一页：没有新商品就停，防死循环
         if (added == 0) break;
@@ -272,9 +274,9 @@ class QueryService {
       // 有的门店在列表里不写扩展条码（或只显示个图标），上面的对比就匹不出来。
       // 这种时候（搜的确实是条码、这一页商品也不多）逐行读一次商品详情核对，
       // 看是谁把这条码当扩展条码用；查失败就当没匹配，不影响正常结果。
-      if (looksLikeBarcode(code) && products.length <= 8) {
+      if (matched.isEmpty && looksLikeBarcode(code) && products.length <= 8) {
         final others =
-            products.where((p) => !matched.contains(p)).take(5).toList();
+            products.take(5).toList();
         if (others.isNotEmpty) {
           final hits = await _rowsUsingExtBarcode(store, others, code);
           if (hits.isNotEmpty) matched = [...matched, ...hits];

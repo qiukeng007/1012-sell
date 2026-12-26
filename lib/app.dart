@@ -51,8 +51,37 @@ class PospalStockApp extends StatelessWidget {
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.white.withValues(alpha: 0.72),
+            foregroundColor: AppConstants.primaryColor,
+            disabledBackgroundColor: Colors.white.withValues(alpha: 0.35),
+            disabledForegroundColor: AppConstants.textSecondary,
+            elevation: 2,
+            shadowColor: const Color(0xFF1A4B8C).withValues(alpha: 0.25),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white.withValues(alpha: 0.42),
+            foregroundColor: AppConstants.primaryColor,
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xE61976D2),
+            foregroundColor: Colors.white,
+            elevation: 2,
+            shadowColor: const Color(0xFF1A4B8C).withValues(alpha: 0.3),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.55)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
             ),
           ),
         ),
