@@ -242,6 +242,7 @@ class _QueryPageState extends State<QueryPage>
     widget.supplierUpdateNotifier?.addListener(_handleRestockSupplierUpdate);
     RestockLogService.instance.revision.addListener(_onRestockLogChanged);
     _loadOperatorName();
+    unawaited(_loadTransCache());
     _checkLoginStatuses();
     _startKeepAlive();
     AdvancedSettingsService.instance.addListener(_onAdvancedSettingsChanged);
@@ -2525,6 +2526,10 @@ class _QueryPageState extends State<QueryPage>
   }
 
   final Map<String, String> _transCache = {};
+  final Set<String> _transInflight = {};
+  DateTime? _googleTransBlockedUntil;
+  static const String _transPrefsKey = 'product_name_trans_cache_v1';
+  bool _transLoaded = false;
 
   /// 复制文本到剪贴板并提示
   void _copyText(String text) {
@@ -2550,7 +2555,9 @@ class _QueryPageState extends State<QueryPage>
 
     // 触发翻译（仅英文名）
     final needTrans = _needsTranslation(productName);
-    if (needTrans && !_transCache.containsKey(productName)) {
+    if (needTrans &&
+        !_transCache.containsKey(productName) &&
+        !_transInflight.contains(productName)) {
       _translate(productName);
     }
 
@@ -2629,7 +2636,42 @@ class _QueryPageState extends State<QueryPage>
     }
   }
 
+  Future<void> _loadTransCache() async {
+    if (_transLoaded) return;
+    _transLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_transPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final map = jsonDecode(raw);
+      if (map is Map) {
+        for (final e in map.entries) {
+          final k = e.key.toString();
+          final v = e.value.toString();
+          if (k.isNotEmpty && v.isNotEmpty) _transCache[k] = v;
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _saveTransCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_transCache.length > 200) {
+        final keys = _transCache.keys.toList();
+        for (final k in keys.take(_transCache.length - 200)) {
+          _transCache.remove(k);
+        }
+      }
+      await prefs.setString(_transPrefsKey, jsonEncode(_transCache));
+    } catch (_) {}
+  }
+
   Future<String?> _translate(String text) async {
+    final cached = _transCache[text];
+    if (cached != null && cached.isNotEmpty) return cached;
+    if (!_transInflight.add(text)) return null;
     try {
       final httpClient = HttpClient();
       httpClient.connectionTimeout = const Duration(seconds: 5);
@@ -2649,6 +2691,12 @@ class _QueryPageState extends State<QueryPage>
           result = await _tryGoogleTranslate(httpClient, clean);
         }
       }
+      // Google 限流/失败时用 MyMemory 兜底
+      if (result == null ||
+          result.isEmpty ||
+          result.toLowerCase() == text.toLowerCase()) {
+        result = await _tryMyMemoryTranslate(httpClient, text);
+      }
 
       httpClient.close();
 
@@ -2656,15 +2704,23 @@ class _QueryPageState extends State<QueryPage>
           result.isNotEmpty &&
           result.toLowerCase() != text.toLowerCase()) {
         _transCache[text] = result;
+        unawaited(_saveTransCache());
         if (mounted) setState(() {});
         return result;
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _transInflight.remove(text);
+    }
     return null;
   }
 
   Future<String?> _tryGoogleTranslate(
       HttpClient httpClient, String text) async {
+    if (_googleTransBlockedUntil != null &&
+        DateTime.now().isBefore(_googleTransBlockedUntil!)) {
+      return null;
+    }
     try {
       final url =
           'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=${Uri.encodeComponent(text)}';
@@ -2681,6 +2737,33 @@ class _QueryPageState extends State<QueryPage>
           if (first is List && first.isNotEmpty) {
             return first[0].toString();
           }
+        }
+      } else if (resp.statusCode == 429 || resp.statusCode >= 500) {
+        _googleTransBlockedUntil =
+            DateTime.now().add(const Duration(minutes: 10));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _tryMyMemoryTranslate(
+      HttpClient httpClient, String text) async {
+    try {
+      final url =
+          'https://api.mymemory.translated.net/get?q=${Uri.encodeComponent(text)}&langpair=en|zh-CN';
+      final req = await httpClient.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'Mozilla/5.0');
+      final resp = await req.close().timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(utf8.decoder).join();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final data = json['responseData'];
+      if (data is Map) {
+        final t = (data['translatedText'] ?? '').toString().trim();
+        if (t.isNotEmpty &&
+            !t.toUpperCase().contains('MYMEMORY WARNING') &&
+            t.toLowerCase() != text.toLowerCase()) {
+          return t;
         }
       }
     } catch (_) {}
