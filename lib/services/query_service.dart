@@ -1238,8 +1238,9 @@ class QueryService {
   /// 并发查询所有门店
   Future<MultiStoreResult> queryAllStores(
     List<StoreConfig> stores,
-    String barcode,
-  ) async {
+    String barcode, {
+    void Function(MultiStoreResult partial)? onPartial,
+  }) async {
     final startTime = DateTime.now();
     final results = <String, StoreStockResult>{};
 
@@ -1255,7 +1256,17 @@ class QueryService {
       final store = stores[i];
       final key = 'store${i + 1}';
       final timer = storeTimers[key]!;
-      futures.add(_querySingleStore(store, barcode, key, results, timer: timer));
+      futures.add(_querySingleStore(store, barcode, key, results, timer: timer)
+          .then((_) {
+        if (onPartial == null) return;
+        onPartial(MultiStoreResult(
+          barcode: barcode,
+          stores: Map<String, StoreStockResult>.from(results),
+          elapsedSeconds:
+              DateTime.now().difference(startTime).inMilliseconds / 1000.0,
+          diagnostics: const [],
+        ));
+      }));
     }
 
     await Future.wait(futures);
@@ -3521,6 +3532,44 @@ class QueryService {
         line.contains('编辑库存');
   }
 
+  /// 商品描述里的操作记录按时间倒序（最新在前），没有日期的行放最后。
+  static String sortDescriptionByTime(String description) {
+    final lines = description
+        .split('\n')
+        .map((l) => l.trimRight())
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length <= 1) return lines.join('\n');
+    final dateRe = RegExp(
+        r'^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?');
+    final dated = <({int idx, DateTime time, String line})>[];
+    final undated = <({int idx, String line})>[];
+    for (var i = 0; i < lines.length; i++) {
+      final m = dateRe.firstMatch(lines[i].trim());
+      if (m == null) {
+        undated.add((idx: i, line: lines[i]));
+        continue;
+      }
+      final dt = DateTime(
+        int.parse(m.group(1)!),
+        int.parse(m.group(2)!),
+        int.parse(m.group(3)!),
+        int.tryParse(m.group(4) ?? '') ?? 0,
+        int.tryParse(m.group(5) ?? '') ?? 0,
+        int.tryParse(m.group(6) ?? '') ?? 0,
+      );
+      dated.add((idx: i, time: dt, line: lines[i]));
+    }
+    dated.sort((a, b) {
+      final c = b.time.compareTo(a.time);
+      return c != 0 ? c : b.idx.compareTo(a.idx);
+    });
+    return [
+      for (final d in dated) d.line,
+      for (final u in undated) u.line,
+    ].join('\n');
+  }
+
   static String mergeOperationNoteLine(
     String? description,
     String newLine,
@@ -3559,7 +3608,8 @@ class QueryService {
     if (dropMatcher != null) {
       lines.removeWhere(dropMatcher);
     }
-    return lines.where((l) => l.trim().isNotEmpty).join('\n');
+    return sortDescriptionByTime(
+        lines.where((l) => l.trim().isNotEmpty).join('\n'));
   }
 
   /// 更新商品操作记录，统一写入商品描述（description）：
@@ -4762,6 +4812,62 @@ class QueryService {
     }
   }
   /// 从完整图片 URL 提取商品 JSON 里的相对路径（去掉域名与开头斜杠）
+  /// 删除商品在选中门店的全部照片：源店删除并清空图片字段，再同步空图片到其它门店。
+  Future<(String?, List<(StoreConfig store, String? error, int ms)>)>
+      deleteProductImages({
+    required StoreConfig seed,
+    required List<StoreConfig> targets,
+    required String barcode,
+    String? productUid,
+    String? productId,
+  }) async {
+    final code = barcode.trim();
+    if (code.isEmpty) return ('条码为空', const <(StoreConfig, String?, int)>[]);
+    final baseUrl = seed.baseUrl.replaceAll(RegExp(r'/$'), '');
+    final cookie = await _sessionManager.getCookie(seed.storeKey);
+    if (cookie == null || cookie.isEmpty) return ('未登录', const <(StoreConfig, String?, int)>[]);
+    try {
+      final userId = await _resolveStoreUserId(seed, cookie);
+      if (userId == null) return ('无法获取门店信息', const <(StoreConfig, String?, int)>[]);
+      var pid = productId;
+      if (pid == null || pid.isEmpty) {
+        final (locErr, locatedId) =
+            await _locateProductId(baseUrl, cookie, userId, code, productUid);
+        if (locErr != null) return (locErr, const <(StoreConfig, String?, int)>[]);
+        pid = locatedId;
+      }
+      final (findErr, product) = await _findProductData(baseUrl, cookie, pid!);
+      if (findErr != null) return (findErr, const <(StoreConfig, String?, int)>[]);
+      if (product == null) return ('商品不存在', const <(StoreConfig, String?, int)>[]);
+      final imgs = (product['productimages'] as List?) ?? const <dynamic>[];
+      String? firstErr;
+      for (final item in imgs) {
+        if (item is! Map) continue;
+        final imgId = item['id']?.toString() ?? '';
+        if (imgId.isEmpty || imgId == '0') continue;
+        final delErr = await _deleteProductImage(baseUrl, cookie, imgId);
+        if (delErr != null) firstErr ??= delErr;
+      }
+      product['productimages'] = <Map<String, dynamic>>[];
+      final saveErr = await _saveProductRaw(seed, product);
+      if (saveErr != null) return (saveErr, const <(StoreConfig, String?, int)>[]);
+      final others =
+          targets.where((t) => t.storeKey != seed.storeKey).toList();
+      if (others.isEmpty) return (firstErr, const <(StoreConfig, String?, int)>[]);
+      final (syncErr, results) = await syncProductToStores(
+        source: seed,
+        targets: others,
+        barcode: code,
+        productUid: productUid,
+        product: product,
+        attributes: const ['productImages', 'attribute5', 'attribute7'],
+      );
+      return (syncErr ?? firstErr, results);
+    } catch (e) {
+      return ('删除图片异常：$e', const <(StoreConfig, String?, int)>[]);
+    }
+  }
+
   static String? _relativeImgPath(String imageUrl) {
     if (imageUrl.isEmpty) return null;
     final u = Uri.tryParse(imageUrl);

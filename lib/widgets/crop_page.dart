@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
@@ -23,6 +24,8 @@ class _CropPageState extends State<CropPage> {
   String? _failReason;
   /// 旋转后显示的是新写出来的临时文件（裁剪计算仍按 _src，保持一致）
   String? _displayPath;
+  /// 滑杆拖动的预览角度（松手后会烘焙进 _src 并归零）
+  double _previewAngle = 0;
   bool _rotating = false;
 
   @override
@@ -85,13 +88,16 @@ class _CropPageState extends State<CropPage> {
     if (back == true && mounted) Navigator.pop(context);
   }
 
-  /// 旋转 90°：[dir] = 1 右转、-1 左转。
-  /// 直接把像素转过去（而不是只转显示），这样裁剪框的坐标换算完全不用改。
-  Future<void> _rotate(int dir) async {
+  /// 按任意角度旋转并烘焙进 _src（裁剪框坐标换算因此无需改动）。
+  Future<void> _rotateBy(double degrees) async {
     if (_busy || _rotating || _src == null) return;
+    if (degrees.abs() < 0.01) {
+      if (mounted) setState(() => _previewAngle = 0);
+      return;
+    }
     setState(() => _rotating = true);
     try {
-      final rotated = img.copyRotate(_src!, dir * 90);
+      final rotated = img.copyRotate(_src!, degrees);
       final jpg = img.encodeJpg(rotated, quality: 92);
       final out = File(
           '${Directory.systemTemp.path}/rot_${DateTime.now().millisecondsSinceEpoch}.jpg');
@@ -101,6 +107,7 @@ class _CropPageState extends State<CropPage> {
       setState(() {
         _src = rotated;
         _displayPath = out.path;
+        _previewAngle = 0;
         // 旋转后尺寸变了：缩放复位、裁剪框重新居中
         _scale = 1.0;
         _baseScale = 1.0;
@@ -288,7 +295,7 @@ class _CropPageState extends State<CropPage> {
             tooltip: '向左转 90°',
             onPressed: (_busy || _rotating || !_loaded || _src == null)
                 ? null
-                : () => _rotate(-1),
+                : () => _rotateBy(-90),
             icon: const Icon(Icons.rotate_left),
             color: Colors.white,
           ),
@@ -296,7 +303,7 @@ class _CropPageState extends State<CropPage> {
             tooltip: '向右转 90°',
             onPressed: (_busy || _rotating || !_loaded || _src == null)
                 ? null
-                : () => _rotate(1),
+                : () => _rotateBy(90),
             icon: const Icon(Icons.rotate_right),
             color: Colors.white,
           ),
@@ -348,14 +355,62 @@ class _CropPageState extends State<CropPage> {
                     Transform.scale(
                       scale: _scale,
                       alignment: Alignment.center,
+                      child: Transform.rotate(
+                        angle: _previewAngle * math.pi / 180,
                       child: Image.file(File(_displayPath ?? widget.imagePath),
                           fit: BoxFit.contain,
                           width: c.maxWidth,
                           height: c.maxHeight),
+                      ),
                     ),
                     CustomPaint(
                       size: Size(c.maxWidth, c.maxHeight),
                       painter: _Mask(Rect.fromLTWH(_cropX, _cropY, _cropW, _cropW)),
+                    ),
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.rotate_right,
+                                color: Colors.white70, size: 18),
+                            Expanded(
+                              child: Slider(
+                                min: -180,
+                                max: 180,
+                                divisions: 360,
+                                value: _previewAngle,
+                                activeColor: Colors.white,
+                                inactiveColor: Colors.white24,
+                                label: '${_previewAngle.round()}°',
+                                onChanged: (_busy || _rotating)
+                                    ? null
+                                    : (v) => setState(() => _previewAngle = v),
+                                onChangeEnd: (_busy || _rotating)
+                                    ? null
+                                    : (v) => _rotateBy(v),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 40,
+                              child: Text(
+                                '${_previewAngle.round()}°',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     if (_busy || _rotating)
                       const Center(

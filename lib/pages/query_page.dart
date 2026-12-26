@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'package:barcode/barcode.dart';
 import 'package:image/image.dart' as img;
 import 'package:flutter/material.dart';
@@ -619,6 +620,11 @@ class _QueryPageState extends State<QueryPage>
       var result = await widget.queryService.queryAllStores(
         enabledConfigs,
         barcode.trim(),
+        onPartial: (partial) {
+          if (!mounted) return;
+          if (!partial.stores.values.any((s) => s.data != null)) return;
+          setState(() => _lastResult = partial);
+        },
       );
       // iOS 扫码偶尔多带一个 0：全部门店都查不到时，去掉前导/尾随 0 再试一次
       if (result.stores.values.every((s) => s.data == null)) {
@@ -688,6 +694,11 @@ class _QueryPageState extends State<QueryPage>
               result = await widget.queryService.queryAllStores(
                 enabledConfigs,
                 barcode.trim(),
+                onPartial: (partial) {
+                  if (!mounted) return;
+                  if (!partial.stores.values.any((s) => s.data != null)) return;
+                  setState(() => _lastResult = partial);
+                },
               );
               if (result.diagnostics != null) {
                 allDiags.addAll(result.diagnostics!);
@@ -1051,6 +1062,17 @@ class _QueryPageState extends State<QueryPage>
     super.build(context);
     return Stack(
       children: [
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFF4F8FF), Color(0xFFE6F0FB)],
+              ),
+            ),
+          ),
+        ),
         GestureDetector(
           onTap: () => FocusScope.of(context).unfocus(),
           child: SingleChildScrollView(
@@ -1667,17 +1689,14 @@ class _QueryPageState extends State<QueryPage>
         _barcodePng(data.barcode.isNotEmpty ? data.barcode : barcode);
     // 商品描述（详情接口补拉来的；列表接口没有）
     final desc =
-        (_detailInfo[_photoKey(data, barcode)]?.description ?? '').trim();
+        QueryService.sortDescriptionByTime(
+            (_detailInfo[_photoKey(data, barcode)]?.description ?? '').trim());
     // 右边描述框的高度 = 左边三行（一维码 30 / 供货商 22 / 单位 22）之和。
     // 写死高度，描述有几条记录都不会把框撑高，永远跟「单位」行齐平。
     final double descBoxH = (barcodePng != null ? 30.0 : 0.0) +
         (data.supplier.isNotEmpty ? 22.0 : 0.0) +
         22.0;
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppConstants.radiusMd),
-      ),
+    return _GlassCard(
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(
@@ -2131,6 +2150,90 @@ class _QueryPageState extends State<QueryPage>
     }
   }
 
+  /// 删除照片：确认后删除所有选中门店的商品图片并清空卡片显示。
+  Future<void> _deleteProductImage(ProductData data, String barcode,
+      String? sourceStoreName) async {
+    final code = data.barcode.trim().isNotEmpty ? data.barcode.trim() : barcode;
+    final opName = await _ensureOperatorName();
+    if (opName == null) {
+      _showBanner('请填写操作员姓名后再删除图片', isError: true);
+      return;
+    }
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除照片'),
+        content: const Text('确定删除这个商品在所有门店的照片吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final stores = PhotoQueueService.photoTargetStores(widget.configs);
+    if (stores.isEmpty) {
+      _showBanner('没有可同步的有效门店，请先完成门店登录', isError: true);
+      return;
+    }
+    StoreConfig? srcConfig;
+    if (sourceStoreName != null) {
+      srcConfig = _findConfig(sourceStoreName);
+    }
+    if (srcConfig == null) {
+      for (final c in widget.configs) {
+        if (c.enabled && (c.storeId.isNotEmpty || c.isValid)) {
+          srcConfig = c;
+          break;
+        }
+      }
+    }
+    if (srcConfig == null) {
+      _showBanner('找不到照片所在门店', isError: true);
+      return;
+    }
+    setState(() => _uploadingProductImage = true);
+    try {
+      final (err, results) = await widget.queryService.deleteProductImages(
+        seed: srcConfig,
+        targets: stores,
+        barcode: code,
+        productUid: data.uid?.toString(),
+        productId: data.productId,
+      );
+      if (!mounted) return;
+      if (err != null) {
+        _showCopyableError('删除照片失败', err);
+        return;
+      }
+      final key = _photoKey(data, barcode);
+      setState(() {
+        _productImageOverrides[key] = '';
+        _localPhotoBytes.remove(key);
+      });
+      final failStores = results
+          .where((r) => r.$2 != null)
+          .map((r) => r.$1.name)
+          .toList();
+      _showBanner(
+          failStores.isEmpty
+              ? '照片已删除'
+              : '照片已删除，但部分门店同步失败：${failStores.join('、')}',
+          isError: failStores.isNotEmpty);
+    } catch (e) {
+      if (mounted) _showCopyableError('删除照片失败', '$e');
+    } finally {
+      if (mounted) setState(() => _uploadingProductImage = false);
+    }
+  }
+
   /// 打开库存变动明细页（按勾选门店查询银豹变动记录）
   void _openStockHistory(ProductData data, String barcode) {
     HapticFeedback.mediumImpact();
@@ -2244,6 +2347,33 @@ class _QueryPageState extends State<QueryPage>
                       ),
                     ),
                     // 放大界面内选择是否更换照片（默认收起，点小图标才展开）
+                    // 删除照片：圆形按钮，放在保存按钮上面
+                    Positioned(
+                      right: 16,
+                      bottom: 148,
+                      child: Tooltip(
+                        message: '删除照片',
+                        child: Material(
+                          color: Colors.white.withValues(alpha: 0.45),
+                          shape: const CircleBorder(),
+                          elevation: 0,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _deleteProductImage(
+                                  data, barcode, sourceStoreName);
+                            },
+                            child: const SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Icon(Icons.delete_outline,
+                                  color: Colors.black87, size: 18),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     // 保存图片：和相机按钮一样大小的圆形，放在它上面
                     Positioned(
                       right: 16,
@@ -3108,11 +3238,7 @@ class _QueryPageState extends State<QueryPage>
   // ==================== 搜索卡片 ====================
 
   Widget _buildSearchCard() {
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppConstants.radiusMd),
-      ),
+    return _GlassCard(
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(
@@ -6602,7 +6728,7 @@ class _CandidatePickerDialogState extends State<_CandidatePickerDialog> {
                   builder: (_, box) => GestureDetector(
                     onTap: () => setState(() => _previewUrl = null),
                     child: ColoredBox(
-                      color: Colors.white,
+                      color: Colors.black,
                       child: ClipRect(
                         child: InteractiveViewer(
                           minScale: 1,
@@ -6707,9 +6833,12 @@ class _StoreDescriptionsDialogState extends State<_StoreDescriptionsDialog> {
         final desc = (product['description'] ?? product['remarks'] ?? '')
             .toString()
             .trim();
+        final sortedDesc = desc.isEmpty
+            ? ''
+            : QueryService.sortDescriptionByTime(desc);
         return (
           storeName: e.storeName,
-          desc: desc.isEmpty ? '（空）' : desc,
+          desc: sortedDesc.isEmpty ? '（空）' : sortedDesc,
           error: null,
         );
       } catch (ex) {
@@ -6826,4 +6955,50 @@ class _TriPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TriPainter old) => old.color != color;
+}
+
+/// 磨砂玻璃质感卡片：用于搜索卡片和商品信息卡。
+class _GlassCard extends StatelessWidget {
+  final Widget child;
+
+  const _GlassCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppConstants.radiusMd + 2);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1A4B8C).withValues(alpha: 0.10),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.86),
+                  Colors.white.withValues(alpha: 0.66),
+                ],
+              ),
+              border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.75)),
+              borderRadius: radius,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
