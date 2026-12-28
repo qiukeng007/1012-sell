@@ -230,7 +230,7 @@ class _PrinterEditSheetState extends State<PrinterEditSheet> {
               widget.onSave(_p);
               Navigator.pop(context);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1976D2), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xD11976D2), foregroundColor: Colors.white),
             child: const Text('保存模板'),
           )),
           const SizedBox(height: 24),
@@ -397,7 +397,7 @@ class _PrintDialogState extends State<PrintDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
         ElevatedButton(
           onPressed: _busy ? null : _doPrint,
-          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1976D2), foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xD11976D2), foregroundColor: Colors.white),
           child: _busy ? const SizedBox(width:16,height:16, child: CircularProgressIndicator(strokeWidth:2, color:Colors.white)) : const Text('打印'),
         ),
       ],

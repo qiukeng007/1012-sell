@@ -114,6 +114,16 @@ class _TransferStoreCardState extends State<TransferStoreCard> {
                   _formatStock(result.data!.stock),
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _getStockColor(result.data!.stock)),
                 )
+              else if (result.loading)
+                const SizedBox(
+                  height: 22,
+                  child: Center(
+                    child: Text('查询中…',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: AppConstants.textSecondary)),
+                  ),
+                )
               else
                 const Text('—', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppConstants.textSecondary)),
               if (result.ok && result.data != null && result.data!.unit.isNotEmpty)

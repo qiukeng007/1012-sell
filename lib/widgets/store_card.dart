@@ -50,6 +50,17 @@ class StoreCard extends StatelessWidget {
                   color: _getStockColor(result.data!.stock),
                 ),
               )
+            else if (result.loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '查询中…',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppConstants.textSecondary,
+                  ),
+                ),
+              )
             else
               const Text(
                 '—',

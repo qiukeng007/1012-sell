@@ -1261,9 +1261,19 @@ class QueryService {
       futures.add(_querySingleStore(store, barcode, key, results, timer: timer)
           .then((_) {
         if (onPartial == null) return;
+        final partialStores = <String, StoreStockResult>{};
+        for (int j = 0; j < stores.length; j++) {
+          final k = 'store${j + 1}';
+          partialStores[k] = results[k] ??
+              StoreStockResult(
+                storeName: stores[j].name,
+                ok: false,
+                loading: true,
+              );
+        }
         onPartial(MultiStoreResult(
           barcode: barcode,
-          stores: Map<String, StoreStockResult>.from(results),
+          stores: partialStores,
           elapsedSeconds:
               DateTime.now().difference(startTime).inMilliseconds / 1000.0,
           diagnostics: const [],
@@ -4814,7 +4824,7 @@ class QueryService {
     }
   }
   /// 从完整图片 URL 提取商品 JSON 里的相对路径（去掉域名与开头斜杠）
-  /// 删除商品在选中门店的全部照片：源店删除并清空图片字段，再同步空图片到其它门店。
+  /// 删除商品在选中门店的全部照片：逐店删除自己的图片并清空图片字段（不依赖同步空列表）。
   Future<(String?, List<(StoreConfig store, String? error, int ms)>)>
       deleteProductImages({
     required StoreConfig seed,
@@ -4825,51 +4835,78 @@ class QueryService {
   }) async {
     final code = barcode.trim();
     if (code.isEmpty) return ('条码为空', const <(StoreConfig, String?, int)>[]);
-    final baseUrl = seed.baseUrl.replaceAll(RegExp(r'/$'), '');
-    final cookie = await _sessionManager.getCookie(seed.storeKey);
-    if (cookie == null || cookie.isEmpty) return ('未登录', const <(StoreConfig, String?, int)>[]);
-    try {
-      final userId = await _resolveStoreUserId(seed, cookie);
-      if (userId == null) return ('无法获取门店信息', const <(StoreConfig, String?, int)>[]);
-      var pid = productId;
-      if (pid == null || pid.isEmpty) {
-        final (locErr, locatedId) =
-            await _locateProductId(baseUrl, cookie, userId, code, productUid);
-        if (locErr != null) return (locErr, const <(StoreConfig, String?, int)>[]);
-        pid = locatedId;
-      }
-      final (findErr, product) = await _findProductData(baseUrl, cookie, pid!);
-      if (findErr != null) return (findErr, const <(StoreConfig, String?, int)>[]);
-      if (product == null) return ('商品不存在', const <(StoreConfig, String?, int)>[]);
-      final imgs = (product['productimages'] as List?) ?? const <dynamic>[];
-      String? firstErr;
-      for (final item in imgs) {
-        if (item is! Map) continue;
-        final imgId = item['id']?.toString() ?? '';
-        if (imgId.isEmpty || imgId == '0') continue;
-        final delErr = await _deleteProductImage(baseUrl, cookie, imgId);
-        if (delErr != null) firstErr ??= delErr;
-      }
-      product['productimages'] = <Map<String, dynamic>>[];
-      final saveErr = await _saveProductRaw(seed, product);
-      if (saveErr != null) return (saveErr, const <(StoreConfig, String?, int)>[]);
-      final others =
-          targets.where((t) => t.storeKey != seed.storeKey).toList();
-      if (others.isEmpty) return (firstErr, const <(StoreConfig, String?, int)>[]);
-      final (syncErr, results) = await syncProductToStores(
-        source: seed,
-        targets: others,
-        barcode: code,
-        productUid: productUid,
-        product: product,
-        attributes: const ['productImages', 'attribute5', 'attribute7'],
-      );
-      return (syncErr ?? firstErr, results);
-    } catch (e) {
-      return ('删除图片异常：$e', const <(StoreConfig, String?, int)>[]);
+    final stores = <StoreConfig>[seed];
+    for (final t in targets) {
+      if (t.storeKey != seed.storeKey) stores.add(t);
     }
+    final results = <(StoreConfig, String?, int)>[];
+    String? firstErr;
+    for (final store in stores) {
+      final sw = Stopwatch()..start();
+      String? err;
+      try {
+        final baseUrl = store.baseUrl.replaceAll(RegExp(r'/$'), '');
+        final cookie = await _sessionManager.getCookie(store.storeKey);
+        if (cookie == null || cookie.isEmpty) {
+          err = '未登录';
+        } else {
+          final userId = await _resolveStoreUserId(store, cookie);
+          if (userId == null) {
+            err = '无法获取门店信息';
+          } else {
+            var pid = store.storeKey == seed.storeKey ? productId : null;
+            if (pid == null || pid.isEmpty) {
+              final (locErr, locatedId) =
+                  await _locateProductId(baseUrl, cookie, userId, code, productUid);
+              if (locErr != null) {
+                // 非源店找不到商品：视作该店本来就没有这个商品，跳过
+                if (store.storeKey == seed.storeKey || !locErr.contains('未找到')) {
+                  err = locErr;
+                }
+              } else {
+                pid = locatedId;
+              }
+            }
+            if (err == null && pid != null && pid.isNotEmpty) {
+              final (findErr, product) = await _findProductData(baseUrl, cookie, pid);
+              if (findErr != null) {
+                err = findErr;
+              } else if (product == null) {
+                if (store.storeKey == seed.storeKey) err = '商品不存在';
+              } else {
+                final imgs = (product['productimages'] as List?) ?? const <dynamic>[];
+                for (final item in imgs) {
+                  if (item is! Map) continue;
+                  final imgId = item['id']?.toString() ?? '';
+                  if (imgId.isEmpty || imgId == '0') continue;
+                  final delErr = await _deleteProductImage(baseUrl, cookie, imgId);
+                  if (delErr != null) err ??= delErr;
+                }
+                product['productimages'] = <Map<String, dynamic>>[];
+                final saveErr = await _saveProductRaw(store, product);
+                if (saveErr != null) err ??= saveErr;
+                if (err == null) {
+                  final (vErr, latest) = await _findProductData(baseUrl, cookie, pid);
+                  if (vErr == null && latest != null) {
+                    final left = (latest['productimages'] as List?) ?? const <dynamic>[];
+                    if (left.isNotEmpty) {
+                      err = '删除后仍有 ${left.length} 张图片残留';
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        err = '删除图片异常：$e';
+      }
+      sw.stop();
+      results.add((store, err, sw.elapsedMilliseconds));
+      if (err != null) firstErr ??= '${store.name}：$err';
+    }
+    return (firstErr, results);
   }
-
   static String? _relativeImgPath(String imageUrl) {
     if (imageUrl.isEmpty) return null;
     final u = Uri.tryParse(imageUrl);

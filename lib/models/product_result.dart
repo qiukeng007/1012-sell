@@ -253,12 +253,14 @@ class StoreStockResult {
   final ProductData? data;
   final String? error;
   final bool ok;
+  final bool loading;
 
   const StoreStockResult({
     required this.storeName,
     this.data,
     this.error,
     required this.ok,
+    this.loading = false,
   });
 }
 

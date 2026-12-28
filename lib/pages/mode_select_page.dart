@@ -194,7 +194,7 @@ class _ModeSelectPageState extends State<ModeSelectPage> {
             child: FilledButton(
               onPressed: _saving ? null : _confirm,
               style: FilledButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
+                backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppConstants.radiusMd)),
               ),

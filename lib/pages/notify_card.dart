@@ -1046,7 +1046,7 @@ class _NotifySettingsCardState extends State<NotifySettingsCard> {
           child: ElevatedButton(
             onPressed: () => _save(toast: true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppConstants.primaryColor,
+              backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
               foregroundColor: Colors.white,
             ),
             child: const Text('保存设置', style: TextStyle(fontSize: 13)),

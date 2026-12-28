@@ -3291,7 +3291,7 @@ class _SettingsPageState extends State<SettingsPage>
               icon: const Icon(Icons.save, size: 18),
               label: const Text('保存配置'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
+                backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 24, vertical: 12),

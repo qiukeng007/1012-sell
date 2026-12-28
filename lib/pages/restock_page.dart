@@ -1258,7 +1258,7 @@ class _ReplenishFormState extends State<_ReplenishForm>
               child: ElevatedButton(
                 onPressed: _submitting ? null : _submit,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppConstants.primaryColor,
+                  backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(23),
@@ -1445,7 +1445,7 @@ class _ReplenishFormState extends State<_ReplenishForm>
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppConstants.primaryColor,
+                          backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                           foregroundColor: Colors.white,
                         ),
                         onPressed: selected.isEmpty
@@ -2276,7 +2276,7 @@ class _BookingFormState extends State<_BookingForm>
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppConstants.primaryColor,
+                          backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                           foregroundColor: Colors.white,
                         ),
                         onPressed: selected.isEmpty

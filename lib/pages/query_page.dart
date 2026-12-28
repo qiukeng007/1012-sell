@@ -1503,7 +1503,7 @@ class _QueryPageState extends State<QueryPage>
                 child: ElevatedButton(
                   onPressed: _confirmTransfer,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppConstants.primaryColor,
+                    backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                         borderRadius:
@@ -2178,6 +2178,15 @@ class _QueryPageState extends State<QueryPage>
       ),
     );
     if (ok != true || !mounted) return;
+    // 取消该商品尚未完成的照片队列任务，避免删除后又被自动上传回来
+    try {
+      final jobs = await PhotoQueueService.instance.pendingJobs();
+      for (final j in jobs) {
+        if (j.barcode.trim() == code) {
+          await PhotoQueueService.instance.deleteJob(j.id);
+        }
+      }
+    } catch (_) {}
     final stores = PhotoQueueService.photoTargetStores(widget.configs);
     if (stores.isEmpty) {
       _showBanner('没有可同步的有效门店，请先完成门店登录', isError: true);
@@ -3743,6 +3752,7 @@ class _QueryPageState extends State<QueryPage>
 
   void _onEditCheckTap() {
     FocusScope.of(context).unfocus();
+    _confirmStockEdit();
   }
 
   Future<void> _confirmStockEdit() async {
@@ -4022,7 +4032,7 @@ class _QueryPageState extends State<QueryPage>
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppConstants.primaryColor,
+                          backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                           foregroundColor: Colors.white,
                         ),
                         onPressed: selected.isEmpty
@@ -4209,7 +4219,7 @@ class _QueryPageState extends State<QueryPage>
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppConstants.primaryColor,
+              backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
               foregroundColor: Colors.white,
             ),
             onPressed: () {
@@ -4467,7 +4477,7 @@ class _QueryPageState extends State<QueryPage>
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppConstants.primaryColor,
+              backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
               foregroundColor: Colors.white,
             ),
             onPressed: () {
@@ -4865,7 +4875,7 @@ class _QueryPageState extends State<QueryPage>
                 onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
+                backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                 foregroundColor: Colors.white,
               ),
               onPressed: selectedId.isEmpty
@@ -5115,7 +5125,7 @@ class _QueryPageState extends State<QueryPage>
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
+                backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                 foregroundColor: Colors.white,
               ),
               onPressed: selected.isEmpty
@@ -5525,7 +5535,7 @@ class _QueryPageState extends State<QueryPage>
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppConstants.primaryColor,
+                backgroundColor: AppConstants.primaryColor.withValues(alpha: 0.82),
                 foregroundColor: Colors.white,
               ),
               onPressed: () {

@@ -51,13 +51,13 @@ class PospalStockApp extends StatelessWidget {
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.white.withValues(alpha: 0.72),
-            foregroundColor: AppConstants.primaryColor,
+            backgroundColor: const Color(0xD9EAF3FF),
+            foregroundColor: const Color(0xFF0D47A1),
             disabledBackgroundColor: Colors.white.withValues(alpha: 0.35),
             disabledForegroundColor: AppConstants.textSecondary,
             elevation: 2,
             shadowColor: const Color(0xFF1A4B8C).withValues(alpha: 0.25),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
+            side: const BorderSide(color: Color(0x661976D2)),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -65,9 +65,9 @@ class PospalStockApp extends StatelessWidget {
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            backgroundColor: Colors.white.withValues(alpha: 0.42),
+            backgroundColor: Colors.white.withValues(alpha: 0.75),
             foregroundColor: AppConstants.primaryColor,
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
+            side: BorderSide(color: AppConstants.primaryColor.withValues(alpha: 0.45)),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
