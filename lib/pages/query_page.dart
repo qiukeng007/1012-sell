@@ -2088,12 +2088,14 @@ class _QueryPageState extends State<QueryPage>
     // 提交它会把银豹里原本正常的商品照片覆盖成空白
     try {
       final probe = await File(croppedPath).readAsBytes();
-      // strict: false —— 这张图是裁剪页刚刚在内存里检查过、刚写出来的文件，
-      // 个别机型上「重新解码自己的 JPEG」会失败，不能因此拦掉正常照片。
-      final blank =
-          ImageQuality.blankReason(probe, label: '这张照片', strict: false);
-      if (blank != null) {
-        if (mounted) _showCopyableError('照片是空白的，已停止上传', blank);
+      // 裁剪页已经在编码用的后台 isolate 里对像素做过空白检查，
+      // 这里不要再整张解码（主线程解码 800x800 JPEG 会卡一下），
+      // 只做一次很轻的文件头检查，防止拿到网页/错误页。
+      if (!ImageQuality.looksLikeImage(probe)) {
+        if (mounted) {
+          _showCopyableError('照片文件无效，已停止上传',
+              ImageQuality.unreadableReason(probe, label: '这张照片'));
+        }
         return;
       }
     } catch (_) {}

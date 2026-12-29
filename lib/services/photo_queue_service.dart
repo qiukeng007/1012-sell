@@ -27,6 +27,21 @@ class PhotoBlankException implements Exception {
   String toString() => detail;
 }
 
+/// 在后台 isolate 里做「空白自检 + 压缩」：纯 Dart 的图片解码/编码很吃 CPU，
+/// 放在主线程会让点确认/上传时卡一下（iOS 上尤其明显）。
+/// 入参、返回值只能是 Uint8List/String 这类可跨 isolate 传递的对象。
+List<Object?> _prepareUploadImageIsolate(Uint8List bytes) {
+  final blank =
+      ImageQuality.blankReason(bytes, label: '要提交的照片', strict: false);
+  if (blank != null) return <Object?>[null, blank];
+  return <Object?>[PhotoQueueService.compressForUpload(bytes), null];
+}
+
+/// 后台 isolate 里的空白照片兜底检查（返回 null 表示正常）。
+String? _blankReasonIsolate(Uint8List bytes) {
+  return ImageQuality.blankReason(bytes, label: '待提交照片', strict: false);
+}
+
 /// 照片任务来源
 enum PhotoJobType { add, restock, sync }
 
@@ -280,9 +295,13 @@ class PhotoQueueService {
       throw StateError('必须且只能提供 imageBytes 或 sourceUrl 之一');
     }
     // 先自检：空白照片不入队（否则会把银豹里的商品照片覆盖成空白）
+    // 自检 + 压缩都放到后台 isolate：主线程解码 800x800 JPEG 会卡一下
     if (imageBytes != null) {
-      final blank = ImageQuality.blankReason(imageBytes, label: '要提交的照片', strict: false);
+      final prep = await compute(_prepareUploadImageIsolate,
+          imageBytes is Uint8List ? imageBytes : Uint8List.fromList(imageBytes));
+      final blank = prep[1] as String?;
       if (blank != null) throw PhotoBlankException(blank);
+      imageBytes = prep[0] as Uint8List;
     }
 
     // 同商品(条码+uid)合并：丢弃旧任务只跑最新
@@ -308,11 +327,10 @@ class PhotoQueueService {
         '${now.millisecondsSinceEpoch}_${(_seq++).toString().padLeft(3, '0')}';
     String? fileName;
     if (imageBytes != null) {
-      final compressed = compressForUpload(Uint8List.fromList(imageBytes));
       fileName = '$id.jpg';
       final file =
           File('${(await _imgDir()).path}${Platform.pathSeparator}$fileName');
-      await file.writeAsBytes(compressed, flush: true);
+      await file.writeAsBytes(imageBytes, flush: true);
     }
 
     final job = PhotoJob(
@@ -827,7 +845,9 @@ class PhotoQueueService {
         resolveErr = '本地图片文件缺失';
       } else {
         // 兜底：老版本可能已经把空白图排进队列，真正提交前再查一次
-        final blank = ImageQuality.blankReason(bytes, label: '待提交照片', strict: false);
+        // 解码检查放后台 isolate，避免上传过程中主线程卡一下
+        final blank = await compute(_blankReasonIsolate,
+            bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
         if (blank != null) {
           bytes = null;
           resolveErr = blank;
@@ -1201,9 +1221,15 @@ class PhotoQueueService {
     try {
       final decoded = ImageQuality.tryDecode(bytes);
       if (decoded == null) return bytes;
-      final img2 = decoded.width >= decoded.height
-          ? img.copyResize(decoded, width: 1200)
-          : img.copyResize(decoded, height: 1200);
+      // 只缩小不放大：800x800 的裁剪图如果被放大到 1200，
+      // 既多花几倍编码时间（点确认卡顿），图片也会变大。
+      final longSide =
+          decoded.width >= decoded.height ? decoded.width : decoded.height;
+      final img2 = longSide > 1200
+          ? (decoded.width >= decoded.height
+              ? img.copyResize(decoded, width: 1200)
+              : img.copyResize(decoded, height: 1200))
+          : decoded;
       for (final q in const [85, 70, 50, 35]) {
         final encoded = img.encodeJpg(img2, quality: q);
         if (encoded.length < 512 * 1024) return encoded;

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
 import '../models/store_config.dart';
 import '../models/product_result.dart';
 import '../models/query_log.dart';
@@ -10,6 +12,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'session_manager.dart';
 import 'query_logger.dart';
 import '../utils/image_quality.dart';
+
+/// 在后台 isolate 里检查上传后的图片是否正常（空图/纯色图），
+/// 避免在主线程解码大图导致界面卡顿。
+String? _blankReasonUploadedIsolate(Uint8List bytes) {
+  return ImageQuality.blankReason(bytes, label: '上传后的图片');
+}
 
 /// 条码查询服务
 ///
@@ -4779,7 +4787,8 @@ class QueryService {
       if (bytes.length < 1024) {
         return '读回校验：图片只有 ${bytes.length} 字节，几乎是空图';
       }
-      return ImageQuality.blankReason(bytes, label: '上传后的图片');
+      return await compute(
+          _blankReasonUploadedIsolate, Uint8List.fromList(bytes));
     } catch (e) {
       client.close(force: true);
       return '读回校验失败：${e.runtimeType}';

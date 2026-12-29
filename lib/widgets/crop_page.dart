@@ -13,7 +13,15 @@ List<Object?> _encodeCropJpeg(Map<String, dynamic> args) {
   final w = args['w'] as int;
   final h = args['h'] as int;
   final image = img.Image.fromBytes(w, h, rgba, format: img.Format.rgba);
-  final jpg = Uint8List.fromList(img.encodeJpg(image, quality: 85));
+  // 先按 85 编码；如果超过 512KB（入队压缩阈值），直接在这里降质重编，
+  // 这样入队时就不用再解码+重编码一次（少一次后台开销）。
+  var jpg = Uint8List.fromList(img.encodeJpg(image, quality: 85));
+  if (jpg.length >= 512 * 1024) {
+    for (final q in const [75, 65, 55, 45]) {
+      jpg = Uint8List.fromList(img.encodeJpg(image, quality: q));
+      if (jpg.length < 512 * 1024) break;
+    }
+  }
   final blank = ImageQuality.blankImageReason(image,
       label: '裁剪后的照片', byteSize: jpg.length);
   return <Object?>[jpg, blank];
