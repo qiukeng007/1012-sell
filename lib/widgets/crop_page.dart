@@ -1,11 +1,58 @@
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import '../utils/image_quality.dart';
+
+/// 以下三个顶层函数在后台 isolate 执行，只收发字节/数字/字符串。
+List<Object> _cropDecodeInfo(Uint8List bytes) {
+  try {
+    final d = ImageQuality.tryDecode(bytes);
+    if (d == null) return <Object>[0, 0, ''];
+    return <Object>[d.width, d.height, ''];
+  } catch (e) {
+    return <Object>[0, 0, '解码时出错：$e'];
+  }
+}
+
+List<Object> _cropRotateBytes(Map<String, dynamic> args) {
+  final bytes = args['bytes'] as Uint8List;
+  final angle = (args['angle'] as num).toDouble();
+  final d = ImageQuality.tryDecode(bytes);
+  if (d == null) throw StateError('照片解码失败');
+  final r = img.copyRotate(d, angle,
+      interpolation: img.Interpolation.linear);
+  final jpg = Uint8List.fromList(img.encodeJpg(r, quality: 95));
+  return <Object>[jpg, r.width, r.height];
+}
+
+List<Object?> _cropCropBytes(Map<String, dynamic> args) {
+  final bytes = args['bytes'] as Uint8List;
+  final angle = (args['angle'] as num).toDouble();
+  final leftN = (args['left'] as num).toDouble();
+  final topN = (args['top'] as num).toDouble();
+  final wN = (args['w'] as num).toDouble();
+  final hN = (args['h'] as num).toDouble();
+  final d = ImageQuality.tryDecode(bytes);
+  if (d == null) throw StateError('照片解码失败');
+  final rotated = angle % 360 == 0
+      ? d
+      : img.copyRotate(d, angle,
+          interpolation: img.Interpolation.linear);
+  final sx = (leftN * rotated.width).round().clamp(0, rotated.width - 1);
+  final sy = (topN * rotated.height).round().clamp(0, rotated.height - 1);
+  final sw = (wN * rotated.width).round().clamp(1, rotated.width - sx);
+  final sh = (hN * rotated.height).round().clamp(1, rotated.height - sy);
+  final cropped = img.copyCrop(rotated, sx, sy, sw, sh);
+  final resized = img.copyResize(cropped, width: 800, height: 800);
+  final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: 85));
+  final blank = ImageQuality.blankImageReason(resized,
+      label: '裁剪后的照片', byteSize: jpg.length);
+  return <Object?>[jpg, blank];
+}
 
 /// 裁剪 — 拖动选框，等比映射
 class CropPage extends StatefulWidget {
@@ -49,27 +96,21 @@ class _CropPageState extends State<CropPage> {
     }
     if (failReason == null) {
       try {
-        // 后台 isolate 只返回整数尺寸，不返回 Image 对象（对象不能跨 isolate 传递）
-        final res = await Isolate.run(() {
-          try {
-            final d = ImageQuality.tryDecode(bytes);
-            if (d == null) return (0, 0, '');
-            return (d.width, d.height, '');
-          } catch (e) {
-            return (0, 0, '解码时出错：$e');
-          }
-        });
-        if (res.$3.isNotEmpty) {
-          failReason = res.$3;
-        } else if (res.$1 == 0 || res.$2 == 0) {
-          failReason = ImageQuality.unreadableReason(bytes, label: '这张照片');
+        final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+        final res = await compute(_cropDecodeInfo, data);
+        final w = res[0] as int;
+        final h = res[1] as int;
+        final err = res[2] as String;
+        if (err.isNotEmpty) {
+          failReason = err;
+        } else if (w == 0 || h == 0) {
+          failReason = ImageQuality.unreadableReason(data, label: '这张照片');
         } else {
-          _origW = res.$1;
-          _origH = res.$2;
-          _srcW = _origW;
-          _srcH = _origH;
-          _originalBytes =
-              bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+          _origW = w;
+          _origH = h;
+          _srcW = w;
+          _srcH = h;
+          _originalBytes = data;
         }
       } catch (e) {
         failReason = '解码时出错：$e';
@@ -137,20 +178,16 @@ class _CropPageState extends State<CropPage> {
         return;
       }
       final orig = _originalBytes!;
-      final result = await Isolate.run(() {
-        final d = ImageQuality.tryDecode(orig);
-        if (d == null) throw StateError('照片解码失败');
-        final r = img.copyRotate(d, newAngle,
-            interpolation: img.Interpolation.linear);
-        final jpg = Uint8List.fromList(img.encodeJpg(r, quality: 95));
-        return (jpg, r.width, r.height);
+      final result = await compute(_cropRotateBytes, <String, dynamic>{
+        'bytes': orig,
+        'angle': newAngle,
       });
       if (!mounted) return;
       setState(() {
         _totalAngle = newAngle;
-        _displayBytes = result.$1;
-        _srcW = result.$2;
-        _srcH = result.$3;
+        _displayBytes = result[0] as Uint8List;
+        _srcW = result[1] as int;
+        _srcH = result[2] as int;
         _previewAngle = 0;
         // 旋转后尺寸变了：缩放/平移复位、裁剪框重新居中
         _scale = 1.0;
@@ -253,26 +290,16 @@ class _CropPageState extends State<CropPage> {
 
       final orig = _originalBytes!;
       final angle = _totalAngle;
-      final result = await Isolate.run(() {
-        final d = ImageQuality.tryDecode(orig);
-        if (d == null) throw StateError('照片解码失败');
-        final rotated = angle % 360 == 0
-            ? d
-            : img.copyRotate(d, angle,
-                interpolation: img.Interpolation.linear);
-        final sx = (leftN * rotated.width).round().clamp(0, rotated.width - 1);
-        final sy = (topN * rotated.height).round().clamp(0, rotated.height - 1);
-        final sw = (wN * rotated.width).round().clamp(1, rotated.width - sx);
-        final sh = (hN * rotated.height).round().clamp(1, rotated.height - sy);
-        final cropped = img.copyCrop(rotated, sx, sy, sw, sh);
-        final resized = img.copyResize(cropped, width: 800, height: 800);
-        final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: 85));
-        final blank = ImageQuality.blankImageReason(resized,
-            label: '裁剪后的照片', byteSize: jpg.length);
-        return (jpg, blank);
+      final result = await compute(_cropCropBytes, <String, dynamic>{
+        'bytes': orig,
+        'angle': angle,
+        'left': leftN,
+        'top': topN,
+        'w': wN,
+        'h': hN,
       });
-      final jpg = result.$1;
-      final blank = result.$2;
+      final jpg = result[0] as Uint8List;
+      final blank = result[1] as String?;
       if (blank != null) {
         final useAnyway = mounted ? await _showBlankDialog(blank) : false;
         if (!useAnyway) {
