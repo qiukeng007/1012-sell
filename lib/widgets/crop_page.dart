@@ -27,6 +27,91 @@ List<Object?> _encodeCropJpeg(Map<String, dynamic> args) {
   return <Object?>[jpg, blank];
 }
 
+/// 后台解码原图为 RGBA（给裁剪/旋转用）：纯 Dart 解码，不占用主线程。
+/// 返回 [rgba(Uint8List?), width, height]。只传字节/数字，不能传 ui.Image。
+List<Object?> _decodeCropSourceIsolate(String path) {
+  try {
+    final bytes = File(path).readAsBytesSync();
+    var im = img.decodeImage(bytes);
+    if (im == null) return <Object?>[null, 0, 0];
+    // 和 Flutter 原生解码一样按 EXIF 方向把图摆正
+    im = img.bakeOrientation(im);
+    final rgba = Uint8List.fromList(im.getBytes(format: img.Format.rgba));
+    return <Object?>[rgba, im.width, im.height];
+  } catch (_) {
+    return <Object?>[null, 0, 0];
+  }
+}
+
+/// 旋转预览：在后台 isolate 里把 RGBA 旋转任意角度并编一张 JPEG 给界面显示。
+/// 返回 [jpegBytes, 旋转后的宽, 旋转后的高]（宽高是原尺寸的旋转包围盒，用于映射裁剪框）。
+List<Object?> _rotatePreviewIsolate(Map<String, dynamic> args) {
+  final rgba = args['rgba'] as Uint8List;
+  final w = args['w'] as int;
+  final h = args['h'] as int;
+  final angle = (args['angle'] as num).toDouble();
+  final im = img.Image.fromBytes(w, h, rgba, format: img.Format.rgba);
+  final rotated =
+      img.copyRotate(im, angle, interpolation: img.Interpolation.linear);
+  final ow = rotated.width;
+  final oh = rotated.height;
+  var forDisplay = rotated;
+  final longSide = ow > oh ? ow : oh;
+  if (longSide > 1000) {
+    forDisplay = ow >= oh
+        ? img.copyResize(rotated,
+            width: 1000, interpolation: img.Interpolation.linear)
+        : img.copyResize(rotated,
+            height: 1000, interpolation: img.Interpolation.linear);
+  }
+  final jpg = Uint8List.fromList(img.encodeJpg(forDisplay, quality: 80));
+  return <Object?>[jpg, ow, oh];
+}
+
+/// 后台 isolate 完成「旋转 → 裁剪 → 缩放 800x800 → JPEG 编码 → 空白检查」。
+/// 只用纯数据（RGBA 字节 + 数字），不经过 Flutter 的 ui.Image，
+/// 因此没有 iOS 上 toImage/toByteData 的 GPU 回读等待。返回 [jpgBytes, blankReason]。
+List<Object?> _cropEncodeFromRgbaIsolate(Map<String, dynamic> args) {
+  final rgba = args['rgba'] as Uint8List;
+  final w = args['w'] as int;
+  final h = args['h'] as int;
+  final angle = (args['angle'] as num).toDouble();
+  final leftN = (args['leftN'] as num).toDouble();
+  final topN = (args['topN'] as num).toDouble();
+  final wN = (args['wN'] as num).toDouble();
+  final hN = (args['hN'] as num).toDouble();
+  const outSize = 800;
+
+  var im = img.Image.fromBytes(w, h, rgba, format: img.Format.rgba);
+  if (angle % 360 != 0) {
+    im = img.copyRotate(im, angle, interpolation: img.Interpolation.linear);
+  }
+  final rw = im.width;
+  final rh = im.height;
+  final sx = (leftN * rw).round().clamp(0, rw - 1);
+  final sy = (topN * rh).round().clamp(0, rh - 1);
+  final cw = (wN * rw).round().clamp(1, rw - sx);
+  final ch = (hN * rh).round().clamp(1, rh - sy);
+  var out = img.copyCrop(im, sx, sy, cw, ch);
+  if (out.width != outSize || out.height != outSize) {
+    out = img.copyResize(out,
+        width: outSize,
+        height: outSize,
+        interpolation: img.Interpolation.linear);
+  }
+  // 先按 85 编码；超过 512KB（入队压缩阈值）就直接降质重编，入队时不用再压
+  var jpg = Uint8List.fromList(img.encodeJpg(out, quality: 85));
+  if (jpg.length >= 512 * 1024) {
+    for (final q in const [75, 65, 55, 45]) {
+      jpg = Uint8List.fromList(img.encodeJpg(out, quality: q));
+      if (jpg.length < 512 * 1024) break;
+    }
+  }
+  final blank = ImageQuality.blankImageReason(out,
+      label: '裁剪后的照片', byteSize: jpg.length);
+  return <Object?>[jpg, blank];
+}
+
 /// 裁剪 — 拖动选框，等比映射
 class CropPage extends StatefulWidget {
   final String imagePath;
@@ -51,6 +136,8 @@ class _CropPageState extends State<CropPage> {
   /// 滑杆拖动的预览角度（松手后会烘焙进旋转图并归零）
   double _previewAngle = 0;
   bool _rotating = false;
+  /// 原图在后台 isolate 里解码好的 RGBA（页面打开时就开始准备，确认时直接用）
+  Future<List<Object?>?>? _rawSourceFuture;
 
   @override
   void initState() {
@@ -79,6 +166,8 @@ class _CropPageState extends State<CropPage> {
       _srcW = _origW;
       _srcH = _origH;
       _failReason = null;
+      // 后台先把原图解码成 RGBA（不阻塞界面，等用户调好裁剪框时早已就绪）
+      _ensureRawSource();
     } catch (e) {
       _failReason = '这张照片在本机打不开：$e';
     }
@@ -146,6 +235,35 @@ class _CropPageState extends State<CropPage> {
     }
   }
 
+  /// 后台解码原图成 RGBA（只做一次，之后复用）。返回 null 表示失败。
+  Future<List<Object?>?> _ensureRawSource() async {
+    _rawSourceFuture ??= compute(_decodeCropSourceIsolate, widget.imagePath);
+    try {
+      return await _rawSourceFuture!;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 旋转预览：优先走后台 isolate 的纯 Dart 旋转（避免 iOS 原生 GPU 回读慢），
+  /// 拿不到 RGBA 缓存时退回原生画布渲染。
+  Future<(Uint8List, int, int)> _renderRotatedPreview(double angle) async {
+    final raw = await _ensureRawSource();
+    final rgba = raw?[0] as Uint8List?;
+    final rw = raw?[1] as int? ?? 0;
+    final rh = raw?[2] as int? ?? 0;
+    if (rgba != null && rw == _origW && rh == _origH) {
+      final rendered = await compute(_rotatePreviewIsolate, <String, dynamic>{
+        'rgba': rgba,
+        'w': rw,
+        'h': rh,
+        'angle': angle,
+      });
+      return (rendered[0] as Uint8List, rendered[1] as int, rendered[2] as int);
+    }
+    return _renderRotatedPng(angle, _origImage!);
+  }
+
   /// 按任意角度旋转：从原图按累计角度、原生双线性采样重算，避免毛刺和累积转码。
   Future<void> _rotateBy(double degrees) async {
     if (_busy || _rotating || _origImage == null) return;
@@ -173,7 +291,7 @@ class _CropPageState extends State<CropPage> {
         });
         return;
       }
-      final rendered = await _renderRotatedPng(newAngle, _origImage!);
+      final rendered = await _renderRotatedPreview(newAngle);
       if (!mounted) return;
       setState(() {
         _totalAngle = newAngle;
@@ -280,6 +398,41 @@ class _CropPageState extends State<CropPage> {
       final wN = (_cropW / scaledW).clamp(0.0, 1.0);
       final hN = (_cropW / scaledH).clamp(0.0, 1.0);
 
+      // 原图 RGBA 在页面打开时就已经在后台 isolate 解码好了（见 _load）。
+      // 这里只做纯 Dart 的旋转/裁剪/缩放/编码，不再调用原生 toImage/toByteData
+      // —— 那条路在 iOS（Impeller）上 GPU 回读很慢（要等 2~4 秒）。
+      final raw = await _ensureRawSource();
+      final rgba = raw?[0] as Uint8List?;
+      final rw = raw?[1] as int? ?? 0;
+      final rh = raw?[2] as int? ?? 0;
+      if (rgba == null || rw != _origW || rh != _origH) {
+        // 后台解码失败，或 Dart 与原生解码方向不一致：退回原生画布裁剪
+        await _doneNative(leftN, topN, wN, hN);
+        return;
+      }
+
+      final result = await compute(_cropEncodeFromRgbaIsolate, <String, dynamic>{
+        'rgba': rgba,
+        'w': rw,
+        'h': rh,
+        'angle': _totalAngle,
+        'leftN': leftN,
+        'topN': topN,
+        'wN': wN,
+        'hN': hN,
+      });
+      await _finishCrop(result[0] as Uint8List, result[1] as String?);
+    } catch (e, st) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await _showCropFailed(e, st);
+    }
+  }
+
+  /// 兜底：用 Flutter 原生 GPU 画布裁剪（旧逻辑，只在后台解码异常时使用）。
+  Future<void> _doneNative(
+      double leftN, double topN, double wN, double hN) async {
+    try {
       final src = _origImage!;
       final angle = _totalAngle;
       final sx = (leftN * _srcW).round().clamp(0, _srcW - 1);
@@ -311,30 +464,32 @@ class _CropPageState extends State<CropPage> {
       final rgba = Uint8List.fromList(
           rgbaData.buffer.asUint8List(rgbaData.offsetInBytes, rgbaData.lengthInBytes));
 
-      // 只有 800x800 的 JPEG 编码放后台 isolate
       final result = await compute(_encodeCropJpeg, <String, dynamic>{
         'rgba': rgba,
         'w': outSize,
         'h': outSize,
       });
-      final jpg = result[0] as Uint8List;
-      final blank = result[1] as String?;
-      if (blank != null) {
-        final useAnyway = mounted ? await _showBlankDialog(blank) : false;
-        if (!useAnyway) {
-          if (mounted) setState(() => _busy = false);
-          return;
-        }
-      }
-      final out = File(
-          '${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await out.writeAsBytes(jpg);
-      if (mounted) Navigator.pop(context, out.path);
+      await _finishCrop(result[0] as Uint8List, result[1] as String?);
     } catch (e, st) {
       if (!mounted) return;
       setState(() => _busy = false);
       await _showCropFailed(e, st);
     }
+  }
+
+  /// 收尾：空白照片确认 → 写临时文件 → 返回给上一页。
+  Future<void> _finishCrop(Uint8List jpg, String? blank) async {
+    if (blank != null) {
+      final useAnyway = mounted ? await _showBlankDialog(blank) : false;
+      if (!useAnyway) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+    }
+    final out = File(
+        '${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    await out.writeAsBytes(jpg);
+    if (mounted) Navigator.pop(context, out.path);
   }
 
   /// 裁剪出错：原因可一键复制，留在裁剪页让用户重选或返回。
