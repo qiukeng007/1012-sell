@@ -21,14 +21,14 @@ class _CropPageState extends State<CropPage> {
   double _scale = 1.0;
   double _baseScale = 1.0;
   double _panX = 0, _panY = 0;
-  img.Image? _src;
-  img.Image? _originalSrc;
+  Uint8List? _originalBytes;
+  Uint8List? _displayBytes;
+  int _origW = 0, _origH = 0;
+  int _srcW = 0, _srcH = 0;
   double _totalAngle = 0;
   Rect _imgRect = Rect.zero;
   bool _loaded = false;
   String? _failReason;
-  /// 旋转后显示的是新写出来的临时文件（裁剪计算仍按 _src，保持一致）
-  String? _displayPath;
   /// 滑杆拖动的预览角度（松手后会烘焙进 _src 并归零）
   double _previewAngle = 0;
   bool _rotating = false;
@@ -40,7 +40,6 @@ class _CropPageState extends State<CropPage> {
   }
 
   Future<void> _load() async {
-    img.Image? decoded;
     List<int> bytes = const [];
     String? failReason;
     try {
@@ -49,23 +48,33 @@ class _CropPageState extends State<CropPage> {
       failReason = '读不到这张照片的文件：$e';
     }
     if (failReason == null) {
-      final result = await Isolate.run(() {
-        try {
-          final d = ImageQuality.tryDecode(bytes);
-          return (d, '');
-        } catch (e) {
-          return (null, '解码时出错：$e');
+      try {
+        // 后台 isolate 只返回整数尺寸，不返回 Image 对象（对象不能跨 isolate 传递）
+        final res = await Isolate.run(() {
+          try {
+            final d = ImageQuality.tryDecode(bytes);
+            if (d == null) return (0, 0, '');
+            return (d.width, d.height, '');
+          } catch (e) {
+            return (0, 0, '解码时出错：$e');
+          }
+        });
+        if (res.$3.isNotEmpty) {
+          failReason = res.$3;
+        } else if (res.$1 == 0 || res.$2 == 0) {
+          failReason = ImageQuality.unreadableReason(bytes, label: '这张照片');
+        } else {
+          _origW = res.$1;
+          _origH = res.$2;
+          _srcW = _origW;
+          _srcH = _origH;
+          _originalBytes =
+              bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
         }
-      });
-      decoded = result.$1;
-      if (result.$2.isNotEmpty) {
-        failReason = result.$2;
-      } else if (decoded == null) {
-        failReason = ImageQuality.unreadableReason(bytes, label: '这张照片');
+      } catch (e) {
+        failReason = '解码时出错：$e';
       }
     }
-    _src = decoded;
-    _originalSrc = decoded;
     _failReason = failReason;
     if (mounted) setState(() => _loaded = true);
   }
@@ -99,9 +108,10 @@ class _CropPageState extends State<CropPage> {
     if (back == true && mounted) Navigator.pop(context);
   }
 
-  /// 按任意角度旋转并烘焙进 _src（从原图按累计角度重算，避免多次旋转累积毛刺）。
+  /// 按任意角度旋转：从原图按累计角度在线性插值下重算，避免多次旋转累积毛刺。
+  /// 重活全部在后台 isolate，只把 JPEG 字节传回主线程。
   Future<void> _rotateBy(double degrees) async {
-    if (_busy || _rotating || _src == null || _originalSrc == null) return;
+    if (_busy || _rotating || !_loaded || _originalBytes == null) return;
     if (degrees.abs() < 0.01) {
       if (mounted) setState(() => _previewAngle = 0);
       return;
@@ -109,32 +119,38 @@ class _CropPageState extends State<CropPage> {
     setState(() => _rotating = true);
     try {
       final newAngle = _totalAngle + degrees;
-      final original = _originalSrc!;
-      img.Image rotated;
-      String? newDisplayPath;
-      String? oldPathForDelete;
       if (newAngle % 360 == 0) {
-        rotated = original;
-        oldPathForDelete = _displayPath;
-      } else {
-        final result = await Isolate.run(() {
-          final r = img.copyRotate(original, newAngle,
-              interpolation: img.Interpolation.linear);
-          final jpg = Uint8List.fromList(img.encodeJpg(r, quality: 95));
-          return (r, jpg);
+        if (!mounted) return;
+        setState(() {
+          _totalAngle = newAngle;
+          _displayBytes = null;
+          _srcW = _origW;
+          _srcH = _origH;
+          _previewAngle = 0;
+          _scale = 1.0;
+          _baseScale = 1.0;
+          _panX = 0;
+          _panY = 0;
+          _cropX = -1;
+          _cropY = -1;
         });
-        rotated = result.$1;
-        final out = File(
-            '${Directory.systemTemp.path}/rot_${DateTime.now().millisecondsSinceEpoch}.jpg');
-        await out.writeAsBytes(result.$2);
-        newDisplayPath = out.path;
-        oldPathForDelete = _displayPath;
+        return;
       }
+      final orig = _originalBytes!;
+      final result = await Isolate.run(() {
+        final d = ImageQuality.tryDecode(orig);
+        if (d == null) throw StateError('照片解码失败');
+        final r = img.copyRotate(d, newAngle,
+            interpolation: img.Interpolation.linear);
+        final jpg = Uint8List.fromList(img.encodeJpg(r, quality: 95));
+        return (jpg, r.width, r.height);
+      });
       if (!mounted) return;
       setState(() {
         _totalAngle = newAngle;
-        _src = rotated;
-        _displayPath = newDisplayPath;
+        _displayBytes = result.$1;
+        _srcW = result.$2;
+        _srcH = result.$3;
         _previewAngle = 0;
         // 旋转后尺寸变了：缩放/平移复位、裁剪框重新居中
         _scale = 1.0;
@@ -144,11 +160,6 @@ class _CropPageState extends State<CropPage> {
         _cropX = -1;
         _cropY = -1;
       });
-      if (oldPathForDelete != null) {
-        try {
-          File(oldPathForDelete).delete();
-        } catch (_) {}
-      }
     } catch (e) {
       if (mounted) await _showRotateFailed(e);
     } finally {
@@ -186,8 +197,8 @@ class _CropPageState extends State<CropPage> {
   double get _topPad => MediaQuery.of(context).padding.top + kToolbarHeight;
 
   Rect _computeImgRect(double bw, double bh) {
-    if (_src == null) return Rect.zero;
-    final a = _src!.width / _src!.height;
+    if (_srcW <= 0 || _srcH <= 0) return Rect.zero;
+    final a = _srcW / _srcH;
     final va = bw / bh.clamp(1, double.infinity);
     double iw, ih;
     if (a > va) { iw = bw; ih = iw / a; }
@@ -224,33 +235,36 @@ class _CropPageState extends State<CropPage> {
   }
 
   Future<void> _done() async {
-    if (_busy || _src == null) return;
+    if (_busy || !_loaded || _originalBytes == null) return;
     setState(() => _busy = true);
     try {
       final bw = MediaQuery.of(context).size.width;
       final bh = MediaQuery.of(context).size.height - _topPad;
       final ir = _computeImgRect(bw, bh);
-      // 缩放+平移后的图片显示区域
       final scaledW = ir.width * _scale;
       final scaledH = ir.height * _scale;
       final scaledLeft = ir.left - (scaledW - ir.width) / 2 + _panX;
       final scaledTop = ir.top - (scaledH - ir.height) / 2 + _panY;
-      final sx = ((_cropX - scaledLeft) / scaledW * _src!.width)
-          .round()
-          .clamp(0, _src!.width - 1);
-      final sy = ((_cropY - scaledTop) / scaledH * _src!.height)
-          .round()
-          .clamp(0, _src!.height - 1);
-      final sw = (_cropW / scaledW * _src!.width)
-          .round()
-          .clamp(1, _src!.width - sx);
-      final sh = (_cropW / scaledH * _src!.height)
-          .round()
-          .clamp(1, _src!.height - sy);
+      // 转成旋转后图片内的归一化裁剪区域，后台 isolate 再按实际像素裁剪
+      final leftN = ((_cropX - scaledLeft) / scaledW).clamp(0.0, 1.0);
+      final topN = ((_cropY - scaledTop) / scaledH).clamp(0.0, 1.0);
+      final wN = (_cropW / scaledW).clamp(0.0, 1.0);
+      final hN = (_cropW / scaledH).clamp(0.0, 1.0);
 
-      final src = _src!;
+      final orig = _originalBytes!;
+      final angle = _totalAngle;
       final result = await Isolate.run(() {
-        final cropped = img.copyCrop(src, sx, sy, sw, sh);
+        final d = ImageQuality.tryDecode(orig);
+        if (d == null) throw StateError('照片解码失败');
+        final rotated = angle % 360 == 0
+            ? d
+            : img.copyRotate(d, angle,
+                interpolation: img.Interpolation.linear);
+        final sx = (leftN * rotated.width).round().clamp(0, rotated.width - 1);
+        final sy = (topN * rotated.height).round().clamp(0, rotated.height - 1);
+        final sw = (wN * rotated.width).round().clamp(1, rotated.width - sx);
+        final sh = (hN * rotated.height).round().clamp(1, rotated.height - sy);
+        final cropped = img.copyCrop(rotated, sx, sy, sw, sh);
         final resized = img.copyResize(cropped, width: 800, height: 800);
         final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: 85));
         final blank = ImageQuality.blankImageReason(resized,
@@ -271,8 +285,6 @@ class _CropPageState extends State<CropPage> {
       await out.writeAsBytes(jpg);
       if (mounted) Navigator.pop(context, out.path);
     } catch (e, st) {
-      // 裁剪本来就没成功过：以前这里会悄悄拿「没裁剪的原图」去提交，
-      // 现在改成把原因原样摆出来（可复制），不做静默替换。
       if (!mounted) return;
       setState(() => _busy = false);
       await _showCropFailed(e, st);
@@ -286,7 +298,7 @@ class _CropPageState extends State<CropPage> {
         '裁剪框：x=${_cropX.toStringAsFixed(0)} y=${_cropY.toStringAsFixed(0)} '
         '边长=${_cropW.toStringAsFixed(0)} 缩放=${_scale.toStringAsFixed(2)} '
         '平移=(${_panX.toStringAsFixed(0)},${_panY.toStringAsFixed(0)})\n'
-        '原图尺寸：${_src == null ? '未加载' : '${_src!.width}x${_src!.height}'}\n'
+        '原图尺寸：$_origW x $_origH，旋转=${_totalAngle.toStringAsFixed(1)}°\n'
         '错误：$e\n'
         '位置：${st.toString().split('\n').take(3).join(' | ')}\n\n'
         '可以先返回，重新拍一张或换一张相册里的图片再试。';
@@ -316,7 +328,6 @@ class _CropPageState extends State<CropPage> {
   }
 
   /// 空白照片提示：取证文字可一键复制。
-  /// 返回 true = 用户选择「仍然使用这张图」，false = 回裁剪页重拍/重选（默认不提交）。
   Future<bool> _showBlankDialog(String detail) async {
     final use = await showDialog<bool>(
       context: context,
@@ -363,7 +374,7 @@ class _CropPageState extends State<CropPage> {
         actions: [
           IconButton(
             tooltip: '向左转 90°',
-            onPressed: (_busy || _rotating || !_loaded || _src == null)
+            onPressed: (_busy || _rotating || !_loaded || _originalBytes == null)
                 ? null
                 : () => _rotateBy(-90),
             icon: const Icon(Icons.rotate_left),
@@ -371,7 +382,7 @@ class _CropPageState extends State<CropPage> {
           ),
           IconButton(
             tooltip: '向右转 90°',
-            onPressed: (_busy || _rotating || !_loaded || _src == null)
+            onPressed: (_busy || _rotating || !_loaded || _originalBytes == null)
                 ? null
                 : () => _rotateBy(90),
             icon: const Icon(Icons.rotate_right),
@@ -386,7 +397,7 @@ class _CropPageState extends State<CropPage> {
       ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
-          : (_src == null
+          : (_originalBytes == null
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -438,10 +449,18 @@ class _CropPageState extends State<CropPage> {
                         alignment: Alignment.center,
                         child: Transform.rotate(
                           angle: _previewAngle * math.pi / 180,
-                          child: Image.file(File(_displayPath ?? widget.imagePath),
-                              fit: BoxFit.contain,
-                              width: c.maxWidth,
-                              height: c.maxHeight),
+                          child: _displayBytes != null
+                              ? Image.memory(
+                                  _displayBytes!,
+                                  fit: BoxFit.contain,
+                                  width: c.maxWidth,
+                                  height: c.maxHeight,
+                                  gaplessPlayback: true,
+                                )
+                              : Image.file(File(widget.imagePath),
+                                  fit: BoxFit.contain,
+                                  width: c.maxWidth,
+                                  height: c.maxHeight),
                         ),
                       ),
                     ),
