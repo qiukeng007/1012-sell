@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show compute;
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import '../utils/image_quality.dart';
+import '../services/recent_photos_service.dart';
 
 /// 把原生引擎裁好的 800x800 RGBA 像素编码成 JPEG（放在后台 isolate，避免卡 UI）。
 List<Object?> _encodeCropJpeg(Map<String, dynamic> args) {
@@ -489,6 +491,8 @@ class _CropPageState extends State<CropPage> {
     final out = File(
         '${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
     await out.writeAsBytes(jpg);
+    // 留一份到「最近拍的照片」：给别的商品换图时可以直接选，不用等系统相册选择器
+    unawaited(RecentPhotosService.instance.addBytes(jpg));
     if (mounted) Navigator.pop(context, out.path);
   }
 

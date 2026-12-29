@@ -5,9 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
-import '../widgets/crop_page.dart';
+import '../widgets/photo_pick_flow.dart';
 import '../models/restock_prefill_data.dart';
 import '../models/store_config.dart';
 import '../services/product_image_cache.dart';
@@ -540,37 +539,9 @@ class _ReplenishFormState extends State<_ReplenishForm>
 
   Future<void> _pickImage() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt),
-              title: const Text('拍照'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text('从相册选择'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (source == null) return;
-
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: source, maxWidth: 1200, maxHeight: 1200);
-      if (picked == null || !mounted) return;
-
-      // 进入裁剪页面
-      final croppedPath = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => CropPage(imagePath: picked.path)),
-      );
+      // 选图：拍照 / 从相册导入（系统选择器）/ 最近拍的照片（App 内保存的，可直接选）
+      final croppedPath = await pickProductPhoto(context);
       if (!mounted) return;
       if (croppedPath != null) {
         setState(() => _imageFile = File(croppedPath));
@@ -1708,37 +1679,9 @@ class _BookingFormState extends State<_BookingForm>
 
   Future<void> _pickImage() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt),
-              title: const Text('拍照'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text('从相册选择'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (source == null) return;
-
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: source, maxWidth: 1200, maxHeight: 1200);
-      if (picked == null || !mounted) return;
-
-      // 进入裁剪页面
-      final croppedPath = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => CropPage(imagePath: picked.path)),
-      );
+      // 选图：拍照 / 从相册导入（系统选择器）/ 最近拍的照片（App 内保存的，可直接选）
+      final croppedPath = await pickProductPhoto(context);
       if (!mounted) return;
       if (croppedPath != null) setState(() => _imageFile = File(croppedPath));
       // 裁剪页面返回后延后收键盘，等路由动画完成

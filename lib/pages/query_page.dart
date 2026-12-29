@@ -6,7 +6,6 @@ import 'package:barcode/barcode.dart';
 import 'package:image/image.dart' as img;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:gal/gal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +28,8 @@ import '../utils/image_quality.dart';
 import 'stock_history_page.dart';
 import '../models/query_log.dart';
 import '../widgets/barcode_icon.dart';
-import '../widgets/crop_page.dart';
+import '../widgets/photo_pick_flow.dart';
+import '../services/recent_photos_service.dart';
 import '../widgets/printer_widgets.dart';
 import '../widgets/transfer_store_card.dart';
 import '../models/printer_config.dart';
@@ -2052,36 +2052,8 @@ class _QueryPageState extends State<QueryPage>
     // 用户可能是按商品名称、或者只输了条码前几位搜到的：
     // 加照片、排队、写记录一律用「商品的完整条码」，不用搜索框里输入的内容。
     final code = data.barcode.trim().isNotEmpty ? data.barcode.trim() : barcode;
-    // 选择图片来源
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt),
-              title: const Text('拍照'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('从相册导入'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null || !mounted) return;
-
-    // 参照补货逻辑：选图后进入裁剪页，手动拖动正方形选框
-    final picker = ImagePicker();
-    final picked =
-        await picker.pickImage(source: source, maxWidth: 1200, maxHeight: 1200);
-    if (picked == null || !mounted) return;
-    final croppedPath = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => CropPage(imagePath: picked.path)),
-    );
+    // 选图：拍照 / 从相册导入（系统选择器）/ 最近拍的照片（App 内保存的，可直接选）
+    final croppedPath = await pickProductPhoto(context);
     if (croppedPath == null || !mounted) return;
 
     // 空白照片（镜头被挡/选到空图/裁剪框只框到纯色）直接拦下：
@@ -2282,6 +2254,8 @@ class _QueryPageState extends State<QueryPage>
         }
         await Gal.putImageBytes(bytes,
             name: 'product_${DateTime.now().millisecondsSinceEpoch}');
+        // 同时留一份在「最近拍的照片」，给别的商品换图时可以直接选
+        unawaited(RecentPhotosService.instance.addBytes(bytes));
         return true;
       } catch (e) {
         if (ctx.mounted) _showCopyableError('保存图片失败', '$e');
