@@ -1736,6 +1736,7 @@ class _QueryPageState extends State<QueryPage>
                                   )
                                 : null,
                         valueBadge: _extBarcodeBadge(data, barcode),
+                        redTail: 5,
                       ),
                     ],
                   ),
@@ -2780,7 +2781,7 @@ class _QueryPageState extends State<QueryPage>
   }
 
   Widget _buildInfoRow(IconData icon, String label, String value,
-      {VoidCallback? onTap, Widget? trailing, Widget? valueBadge}) {
+      {VoidCallback? onTap, Widget? trailing, Widget? valueBadge, int redTail = 0}) {
     final row = Row(
       children: [
         Icon(icon, size: 14, color: AppConstants.textSecondary),
@@ -2796,11 +2797,30 @@ class _QueryPageState extends State<QueryPage>
           child: Row(
             children: [
               Flexible(
-                child: Text(
-                  value,
-                  style: const TextStyle(fontSize: 13),
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: (redTail > 0 && value.length > redTail)
+                    ? Text.rich(
+                        TextSpan(
+                          style: const TextStyle(fontSize: 13),
+                          children: [
+                            TextSpan(
+                                text: value.substring(0, value.length - redTail)),
+                            TextSpan(
+                              text: value.substring(value.length - redTail),
+                              style: const TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      )
+                    : Text(
+                        value,
+                        style: const TextStyle(fontSize: 13),
+                        overflow: TextOverflow.ellipsis,
+                      ),
               ),
               // 值后面的小徽标（如条码后面的扩展条码个数）
               if (valueBadge != null) ...[

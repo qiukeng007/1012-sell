@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
@@ -18,7 +20,10 @@ class _CropPageState extends State<CropPage> {
   double _cropW = 0, _cropX = -1, _cropY = -1;
   double _scale = 1.0;
   double _baseScale = 1.0;
+  double _panX = 0, _panY = 0;
   img.Image? _src;
+  img.Image? _originalSrc;
+  double _totalAngle = 0;
   Rect _imgRect = Rect.zero;
   bool _loaded = false;
   String? _failReason;
@@ -44,17 +49,23 @@ class _CropPageState extends State<CropPage> {
       failReason = '读不到这张照片的文件：$e';
     }
     if (failReason == null) {
-      try {
-        decoded = ImageQuality.tryDecode(bytes);
-      } catch (e) {
-        decoded = null;
-        failReason = '解码时出错：$e';
-      }
-      if (decoded == null && failReason == null) {
+      final result = await Isolate.run(() {
+        try {
+          final d = ImageQuality.tryDecode(bytes);
+          return (d, '');
+        } catch (e) {
+          return (null, '解码时出错：$e');
+        }
+      });
+      decoded = result.$1;
+      if (result.$2.isNotEmpty) {
+        failReason = result.$2;
+      } else if (decoded == null) {
         failReason = ImageQuality.unreadableReason(bytes, label: '这张照片');
       }
     }
     _src = decoded;
+    _originalSrc = decoded;
     _failReason = failReason;
     if (mounted) setState(() => _loaded = true);
   }
@@ -88,36 +99,54 @@ class _CropPageState extends State<CropPage> {
     if (back == true && mounted) Navigator.pop(context);
   }
 
-  /// 按任意角度旋转并烘焙进 _src（裁剪框坐标换算因此无需改动）。
+  /// 按任意角度旋转并烘焙进 _src（从原图按累计角度重算，避免多次旋转累积毛刺）。
   Future<void> _rotateBy(double degrees) async {
-    if (_busy || _rotating || _src == null) return;
+    if (_busy || _rotating || _src == null || _originalSrc == null) return;
     if (degrees.abs() < 0.01) {
       if (mounted) setState(() => _previewAngle = 0);
       return;
     }
     setState(() => _rotating = true);
     try {
-      final rotated = img.copyRotate(_src!, degrees);
-      final jpg = img.encodeJpg(rotated, quality: 92);
-      final out = File(
-          '${Directory.systemTemp.path}/rot_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await out.writeAsBytes(jpg);
-      final old = _displayPath;
+      final newAngle = _totalAngle + degrees;
+      final original = _originalSrc!;
+      img.Image rotated;
+      String? newDisplayPath;
+      String? oldPathForDelete;
+      if (newAngle % 360 == 0) {
+        rotated = original;
+        oldPathForDelete = _displayPath;
+      } else {
+        final result = await Isolate.run(() {
+          final r = img.copyRotate(original, newAngle,
+              interpolation: img.Interpolation.linear);
+          final jpg = Uint8List.fromList(img.encodeJpg(r, quality: 95));
+          return (r, jpg);
+        });
+        rotated = result.$1;
+        final out = File(
+            '${Directory.systemTemp.path}/rot_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        await out.writeAsBytes(result.$2);
+        newDisplayPath = out.path;
+        oldPathForDelete = _displayPath;
+      }
       if (!mounted) return;
       setState(() {
+        _totalAngle = newAngle;
         _src = rotated;
-        _displayPath = out.path;
+        _displayPath = newDisplayPath;
         _previewAngle = 0;
-        // 旋转后尺寸变了：缩放复位、裁剪框重新居中
+        // 旋转后尺寸变了：缩放/平移复位、裁剪框重新居中
         _scale = 1.0;
         _baseScale = 1.0;
+        _panX = 0;
+        _panY = 0;
         _cropX = -1;
         _cropY = -1;
       });
-      // 清掉上一张旋转出来的临时文件
-      if (old != null) {
+      if (oldPathForDelete != null) {
         try {
-          File(old).delete();
+          File(oldPathForDelete).delete();
         } catch (_) {}
       }
     } catch (e) {
@@ -166,6 +195,34 @@ class _CropPageState extends State<CropPage> {
     return Rect.fromLTWH((bw - iw) / 2, (bh - ih) / 2, iw, ih);
   }
 
+  /// 放大后把图片平移限制在裁剪框仍被图片覆盖的范围内，这样四个角都能移到框下。
+  void _clampPan(double bw, double bh) {
+    if (_scale <= 1.001) {
+      _panX = 0;
+      _panY = 0;
+      return;
+    }
+    final ir = _computeImgRect(bw, bh);
+    final scaledW = ir.width * _scale;
+    final scaledH = ir.height * _scale;
+    final baseLeft = ir.left - (scaledW - ir.width) / 2;
+    final baseTop = ir.top - (scaledH - ir.height) / 2;
+    final maxPanX = _cropX - baseLeft;
+    final minPanX = (_cropX + _cropW) - (baseLeft + scaledW);
+    if (minPanX <= maxPanX) {
+      _panX = _panX.clamp(minPanX, maxPanX).toDouble();
+    } else {
+      _panX = (minPanX + maxPanX) / 2;
+    }
+    final maxPanY = _cropY - baseTop;
+    final minPanY = (_cropY + _cropW) - (baseTop + scaledH);
+    if (minPanY <= maxPanY) {
+      _panY = _panY.clamp(minPanY, maxPanY).toDouble();
+    } else {
+      _panY = (minPanY + maxPanY) / 2;
+    }
+  }
+
   Future<void> _done() async {
     if (_busy || _src == null) return;
     setState(() => _busy = true);
@@ -173,24 +230,35 @@ class _CropPageState extends State<CropPage> {
       final bw = MediaQuery.of(context).size.width;
       final bh = MediaQuery.of(context).size.height - _topPad;
       final ir = _computeImgRect(bw, bh);
-      // 缩放后图片显示区域
+      // 缩放+平移后的图片显示区域
       final scaledW = ir.width * _scale;
       final scaledH = ir.height * _scale;
-      final scaledLeft = ir.left - (scaledW - ir.width) / 2;
-      final scaledTop = ir.top - (scaledH - ir.height) / 2;
-      final sx = ((_cropX - scaledLeft) / scaledW * _src!.width).round().clamp(0, _src!.width - 1);
-      final sy = ((_cropY - scaledTop) / scaledH * _src!.height).round().clamp(0, _src!.height - 1);
-      final sw = (_cropW / scaledW * _src!.width).round().clamp(1, _src!.width - sx);
-      final sh = (_cropW / scaledH * _src!.height).round().clamp(1, _src!.height - sy);
+      final scaledLeft = ir.left - (scaledW - ir.width) / 2 + _panX;
+      final scaledTop = ir.top - (scaledH - ir.height) / 2 + _panY;
+      final sx = ((_cropX - scaledLeft) / scaledW * _src!.width)
+          .round()
+          .clamp(0, _src!.width - 1);
+      final sy = ((_cropY - scaledTop) / scaledH * _src!.height)
+          .round()
+          .clamp(0, _src!.height - 1);
+      final sw = (_cropW / scaledW * _src!.width)
+          .round()
+          .clamp(1, _src!.width - sx);
+      final sh = (_cropW / scaledH * _src!.height)
+          .round()
+          .clamp(1, _src!.height - sy);
 
-      final cropped = img.copyCrop(_src!, sx, sy, sw, sh);
-      final resized = img.copyResize(cropped, width: 800, height: 800);
-      final jpg = img.encodeJpg(resized, quality: 85);
-      // 空白照片就地拦下：这种图提交上去，会把银豹里原本正常的商品照片覆盖成空白。
-      // 注意：这里直接判断内存里的图，不再解码刚编码出来的 JPEG
-      // （个别机型上重新解码自己的 JPEG 会失败，导致误报「无法解析」）。
-      final blank = ImageQuality.blankImageReason(resized,
-          label: '裁剪后的照片', byteSize: jpg.length);
+      final src = _src!;
+      final result = await Isolate.run(() {
+        final cropped = img.copyCrop(src, sx, sy, sw, sh);
+        final resized = img.copyResize(cropped, width: 800, height: 800);
+        final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: 85));
+        final blank = ImageQuality.blankImageReason(resized,
+            label: '裁剪后的照片', byteSize: jpg.length);
+        return (jpg, blank);
+      });
+      final jpg = result.$1;
+      final blank = result.$2;
       if (blank != null) {
         final useAnyway = mounted ? await _showBlankDialog(blank) : false;
         if (!useAnyway) {
@@ -198,7 +266,8 @@ class _CropPageState extends State<CropPage> {
           return;
         }
       }
-      final out = File('${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final out = File(
+          '${Directory.systemTemp.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
       await out.writeAsBytes(jpg);
       if (mounted) Navigator.pop(context, out.path);
     } catch (e, st) {
@@ -215,7 +284,8 @@ class _CropPageState extends State<CropPage> {
     final detail = '裁剪这张照片时出错，没有生成新照片（也没有提交任何东西）。\n\n'
         '照片：${widget.imagePath}\n'
         '裁剪框：x=${_cropX.toStringAsFixed(0)} y=${_cropY.toStringAsFixed(0)} '
-        '边长=${_cropW.toStringAsFixed(0)} 缩放=${_scale.toStringAsFixed(2)}\n'
+        '边长=${_cropW.toStringAsFixed(0)} 缩放=${_scale.toStringAsFixed(2)} '
+        '平移=(${_panX.toStringAsFixed(0)},${_panY.toStringAsFixed(0)})\n'
         '原图尺寸：${_src == null ? '未加载' : '${_src!.width}x${_src!.height}'}\n'
         '错误：$e\n'
         '位置：${st.toString().split('\n').take(3).join(' | ')}\n\n'
@@ -343,24 +413,36 @@ class _CropPageState extends State<CropPage> {
                 onScaleUpdate: (d) {
                   setState(() {
                     if (d.pointerCount >= 2) {
-                      _scale = (_baseScale * d.scale).clamp(0.5, 4.0);
+                      _scale = (_baseScale * d.scale).clamp(1.0, 4.0).toDouble();
+                      _clampPan(c.maxWidth, c.maxHeight);
+                    } else if (_scale > 1.01) {
+                      // 放大后：单指拖动图片，把任意角落移到裁剪框下
+                      _panX += d.focalPointDelta.dx;
+                      _panY += d.focalPointDelta.dy;
+                      _clampPan(c.maxWidth, c.maxHeight);
                     } else {
-                      _cropX = (_cropX + d.focalPointDelta.dx).clamp(0.0, c.maxWidth - _cropW);
-                      _cropY = (_cropY + d.focalPointDelta.dy).clamp(0.0, c.maxHeight - _cropW);
+                      // 未放大：单指拖动裁剪框
+                      _cropX = (_cropX + d.focalPointDelta.dx)
+                          .clamp(0.0, c.maxWidth - _cropW).toDouble();
+                      _cropY = (_cropY + d.focalPointDelta.dy)
+                          .clamp(0.0, c.maxHeight - _cropW).toDouble();
                     }
                   });
                 },
                 child: Stack(
                   children: [
-                    Transform.scale(
-                      scale: _scale,
-                      alignment: Alignment.center,
-                      child: Transform.rotate(
-                        angle: _previewAngle * math.pi / 180,
-                      child: Image.file(File(_displayPath ?? widget.imagePath),
-                          fit: BoxFit.contain,
-                          width: c.maxWidth,
-                          height: c.maxHeight),
+                    Transform.translate(
+                      offset: Offset(_panX, _panY),
+                      child: Transform.scale(
+                        scale: _scale,
+                        alignment: Alignment.center,
+                        child: Transform.rotate(
+                          angle: _previewAngle * math.pi / 180,
+                          child: Image.file(File(_displayPath ?? widget.imagePath),
+                              fit: BoxFit.contain,
+                              width: c.maxWidth,
+                              height: c.maxHeight),
+                        ),
                       ),
                     ),
                     CustomPaint(
