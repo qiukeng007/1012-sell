@@ -1,21 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show compute;
 import 'package:http/http.dart' as http;
 import 'config_service.dart';
 import '../models/store_config.dart';
 import '../utils/image_quality.dart';
-
-/// 在后台 isolate 里做照片描述 + 标准化上传字节（空白校验/缩放/重编码都在里面）。
-/// 纯 Dart 图片解码/编码很吃 CPU，放主线程会让提交补货时界面卡顿。
-/// 返回 [normalized, error, rawInfo, normInfo]。
-List<Object?> _normalizeImageForSubmitIsolate(Uint8List bytes) {
-  final rawInfo = ImageQuality.describe(bytes);
-  final (normalized, err) = ImageQuality.normalizeForUpload(bytes);
-  final normInfo = normalized == null ? '' : ImageQuality.describe(normalized);
-  return <Object?>[normalized, err, rawInfo, normInfo];
-}
 
 /// 补货/预定提交结果。
 /// [ok] 为 false 时 [detail] 是可直接复制的完整取证信息（请求地址/字段/照片信息/HTTP状态/响应原文）；
@@ -148,23 +136,17 @@ class RestockService {
     var uploadBytes = imageBytes;
     String imageInfo = (imageBytes == null || imageBytes.isEmpty)
         ? '（本次没有照片）'
-        : '';
+        : ImageQuality.describe(imageBytes);
     String? imageWarn;
     if (imageBytes != null && imageBytes.isNotEmpty) {
-      // 描述 + 标准化都在后台 isolate 里做，主线程不再整张解码
-      final prep = await compute(
-          _normalizeImageForSubmitIsolate, Uint8List.fromList(imageBytes));
-      final normalized = prep[0] as Uint8List?;
-      final normErr = prep[1] as String?;
-      final rawInfo = prep[2] as String;
-      final normInfo = prep[3] as String;
-      imageInfo = rawInfo;
+      final (normalized, normErr) = ImageQuality.normalizeForUpload(imageBytes);
       if (normalized == null) {
         imageWarn = normErr;
       } else {
         uploadBytes = normalized;
         if (normalized.length != imageBytes.length) {
-          imageInfo = '$normInfo（已从 $rawInfo 压缩）';
+          imageInfo = '${ImageQuality.describe(normalized)}'
+              '（已从 ${ImageQuality.describe(imageBytes)} 压缩）';
         }
       }
     }
